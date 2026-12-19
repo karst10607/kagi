@@ -1,0 +1,191 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidUserProgress(data, userId) {
+      return data.userId is string &&
+             data.userId.size() >= 1 &&
+             data.userId.size() <= 128 &&
+             data.userId == userId &&
+             data.highestUnlockedStage is int &&
+             data.highestUnlockedStage >= 1 &&
+             data.highestUnlockedStage <= 100 &&
+             data.completedStageIds is list &&
+             data.completedStageIds.size() <= 100 &&
+             (data.completedStageIds.size() == 0 || data.completedStageIds[0] is string) &&
+             data.unlockedBadgeIds is list &&
+             data.unlockedBadgeIds.size() <= 50 &&
+             (data.unlockedBadgeIds.size() == 0 || data.unlockedBadgeIds[0] is string) &&
+             data.currentStreak is int &&
+             data.currentStreak >= 0 &&
+             data.currentStreak <= 10000 &&
+             data.bestStreak is int &&
+             data.bestStreak >= 0 &&
+             data.bestStreak <= 10000 &&
+             data.bestStreak >= data.currentStreak &&
+             data.totalUnlocks is int &&
+             data.totalUnlocks >= 0 &&
+             data.totalUnlocks <= 100000 &&
+             data.totalAttempts is int &&
+             data.totalAttempts >= 0 &&
+             data.totalAttempts <= 100000 &&
+             data.hapticEnabled is bool &&
+             data.hapticHintMode is string &&
+             data.hapticHintMode.size() >= 1 &&
+             data.hapticHintMode.size() <= 32 &&
+             data.hapticHintMode in ['FREQUENCY_GUIDE', 'EXAM_CHALLENGE'] &&
+             data.furiganaEnabled is bool &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    function isValidStageRecord(data) {
+      return data.stageNumber is int &&
+             data.stageNumber >= 1 &&
+             data.stageNumber <= 100 &&
+             data.grammarPoint is string &&
+             data.grammarPoint.size() >= 1 &&
+             data.grammarPoint.size() <= 60 &&
+             data.attempts is int &&
+             data.attempts >= 1 &&
+             data.attempts <= 10000 &&
+             data.perfectUnlock is bool &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll([
+                         'userId',
+                         'highestUnlockedStage',
+                         'completedStageIds',
+                         'unlockedBadgeIds',
+                         'currentStreak',
+                         'bestStreak',
+                         'totalUnlocks',
+                         'totalAttempts',
+                         'hapticEnabled',
+                         'hapticHintMode',
+                         'furiganaEnabled',
+                         'createdAt',
+                         'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId',
+                         'highestUnlockedStage',
+                         'completedStageIds',
+                         'unlockedBadgeIds',
+                         'currentStreak',
+                         'bestStreak',
+                         'totalUnlocks',
+                         'totalAttempts',
+                         'hapticEnabled',
+                         'hapticHintMode',
+                         'furiganaEnabled',
+                         'createdAt',
+                         'updatedAt'
+                       ]) &&
+                       isValidUserProgress(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProgress(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Action 1: Record stage unlock / attempt progress & badges
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'highestUnlockedStage',
+                           'completedStageIds',
+                           'unlockedBadgeIds',
+                           'currentStreak',
+                           'bestStreak',
+                           'totalUnlocks',
+                           'totalAttempts',
+                           'updatedAt'
+                         ]) ||
+                         // Action 2: Update tactile & display preferences
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'hapticEnabled',
+                           'hapticHintMode',
+                           'furiganaEnabled',
+                           'updatedAt'
+                         ])
+                       );
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /stageRecords/{stageId} {
+        allow get: if isOwner(userId) && isValidId(stageId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(stageId) &&
+                         incoming().keys().hasAll([
+                           'stageNumber',
+                           'grammarPoint',
+                           'attempts',
+                           'perfectUnlock',
+                           'createdAt',
+                           'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'stageNumber',
+                           'grammarPoint',
+                           'attempts',
+                           'perfectUnlock',
+                           'createdAt',
+                           'updatedAt'
+                         ]) &&
+                         isValidStageRecord(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(stageId) &&
+                         isValidStageRecord(incoming()) &&
+                         incoming().stageNumber == existing().stageNumber &&
+                         incoming().grammarPoint == existing().grammarPoint &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'attempts',
+                           'perfectUnlock',
+                           'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(stageId);
+      }
+    }
+  }
+}

@@ -1,0 +1,625 @@
+package com.example.ui.screens
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.data.GrammarCurriculum
+import com.example.data.GrammarStage
+import com.example.haptics.LockHapticEngine
+import com.example.ui.CloudProgressBundle
+import com.example.ui.LockFeedbackState
+import com.example.ui.PracticeSessionState
+import com.example.ui.components.LockpickDialSection
+import com.example.ui.theme.LocalKagiColors
+
+@Composable
+fun PracticeScreen(
+    bundle: CloudProgressBundle,
+    session: PracticeSessionState,
+    hapticEngine: LockHapticEngine,
+    onSelectOption: (Int) -> Unit,
+    onUnlockAttempt: (GrammarStage) -> Unit,
+    onNavigateStage: (Int) -> Unit,
+    onNextStage: () -> Unit,
+    onReplayStage: () -> Unit,
+    onToggleFurigana: () -> Unit,
+    onOpenStagesTab: () -> Unit,
+    onOpenBadgesTab: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val kagiColors = LocalKagiColors.current
+    val progress = bundle.progress
+    val totalStages = GrammarCurriculum.stages.size
+    val stage = GrammarCurriculum.stageByNumber(session.activeStageNumber)
+    val highestUnlocked = progress.highestUnlockedStage.toInt().coerceIn(1, totalStages)
+    val completedCount = progress.completedStageIds.size.coerceAtMost(totalStages)
+    val badgeCount = progress.unlockedBadgeIds.size
+    val totalBadges = GrammarCurriculum.badges.size
+    val selectedOption = stage.options.getOrElse(session.selectedOptionIndex) { stage.options.first() }
+    val isStageAlreadyCleared = stage.id in progress.completedStageIds
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 600.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            // 1. Compact Unlock Progress & Achievement Badges Header Card
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("practice_progress_header")
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(onClick = onOpenStagesTab)
+                                .padding(vertical = 4.dp, horizontal = 4.dp)
+                                .testTag("header_progress_link")
+                        ) {
+                            Text(
+                                text = "解鎖進度",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "$completedCount / $totalStages 關",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = kagiColors.brassBright
+                            )
+                        }
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            // Streak chip
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = kagiColors.vermilion.copy(alpha = 0.14f)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.LocalFireDepartment,
+                                        contentDescription = null,
+                                        tint = kagiColors.vermilion,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Text(
+                                        text = "${progress.currentStreak}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = kagiColors.vermilion
+                                    )
+                                }
+                            }
+
+                            // Badges chip (clickable to view badges)
+                            Surface(
+                                onClick = onOpenBadgesTab,
+                                shape = RoundedCornerShape(10.dp),
+                                color = kagiColors.brass.copy(alpha = 0.15f),
+                                modifier = Modifier.testTag("header_badges_chip")
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.EmojiEvents,
+                                        contentDescription = stringResource(R.string.cd_badge_icon),
+                                        tint = kagiColors.brassBright,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = "$badgeCount/$totalBadges",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = kagiColors.brassBright
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    LinearProgressIndicator(
+                        progress = {
+                            if (totalStages > 0) completedCount.toFloat() / totalStages.toFloat() else 0f
+                        },
+                        color = kagiColors.brass,
+                        trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        strokeCap = StrokeCap.Round,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // 2. Stage Selector Bar & Japanese Grammar Sentence Card
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(
+                    width = 1.2.dp,
+                    color = when (session.lockFeedback) {
+                        LockFeedbackState.UNLOCKED -> kagiColors.jade.copy(alpha = 0.7f)
+                        LockFeedbackState.JAMMED -> kagiColors.vermilion.copy(alpha = 0.65f)
+                        LockFeedbackState.IDLE -> kagiColors.brass.copy(alpha = 0.3f)
+                    }
+                ),
+                shadowElevation = 4.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("sentence_display_card")
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    // Stage header row
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = { onNavigateStage(stage.stageNumber - 1) },
+                                enabled = stage.stageNumber > 1,
+                                modifier = Modifier.testTag("prev_stage_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = stringResource(R.string.cd_prev_option),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+
+                            Column {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = "LOCK ${stage.stageNumber.toString().padStart(2, '0')}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = kagiColors.brass
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = MaterialTheme.colorScheme.primaryContainer
+                                    ) {
+                                        Text(
+                                            text = "${stage.jlptLevel.label}・${stage.category}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                    if (isStageAlreadyCleared) {
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Icon(
+                                            imageVector = Icons.Filled.CheckCircle,
+                                            contentDescription = "已通關",
+                                            tint = kagiColors.jade,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            IconButton(
+                                onClick = { onNavigateStage(stage.stageNumber + 1) },
+                                enabled = stage.stageNumber < highestUnlocked,
+                                modifier = Modifier.testTag("next_unlocked_stage_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                    contentDescription = stringResource(R.string.cd_next_option),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+
+                        // Quick Furigana Toggle Button
+                        IconButton(
+                            onClick = onToggleFurigana,
+                            modifier = Modifier.testTag("toggle_furigana_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Translate,
+                                contentDescription = stringResource(R.string.cd_furigana_toggle),
+                                tint = if (progress.furiganaEnabled) {
+                                    kagiColors.brassBright
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    // Highlighted Japanese Sentence with Live Blank Preview
+                    val blankHighlightColor = when (session.lockFeedback) {
+                        LockFeedbackState.UNLOCKED -> kagiColors.jade
+                        LockFeedbackState.JAMMED -> kagiColors.vermilion
+                        LockFeedbackState.IDLE -> kagiColors.brassBright
+                    }
+
+                    val annotatedSentence = buildAnnotatedString {
+                        append(stage.sentenceBefore)
+                        append(" ")
+                        withStyle(
+                            SpanStyle(
+                                color = blankHighlightColor,
+                                fontWeight = FontWeight.Bold,
+                                textDecoration = TextDecoration.Underline,
+                                background = blankHighlightColor.copy(alpha = 0.14f)
+                            )
+                        ) {
+                            append(" ${selectedOption.text} ")
+                        }
+                        append(" ")
+                        append(stage.sentenceAfter)
+                    }
+
+                    Text(
+                        text = annotatedSentence,
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp)
+                            .testTag("japanese_sentence_text")
+                    )
+
+                    if (progress.furiganaEnabled) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = stage.furiganaHint,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 4.dp)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = stage.translationZh,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // 3. Jammed / Status Alert Banner
+            AnimatedVisibility(
+                visible = session.statusBannerMessage != null,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                    border = BorderStroke(1.dp, kagiColors.vermilion.copy(alpha = 0.5f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp)
+                        .testTag("status_feedback_banner")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.ErrorOutline,
+                            contentDescription = null,
+                            tint = kagiColors.vermilion,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = session.statusBannerMessage.orEmpty(),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer
+                        )
+                    }
+                }
+            }
+
+            // 4. Interactive Rotary Lockpick Dial + Option Slide Track + Frequency Meter
+            LockpickDialSection(
+                stageKey = stage.id,
+                options = stage.options,
+                correctOptionIndex = stage.correctOptionIndex,
+                selectedOptionIndex = session.selectedOptionIndex,
+                lockFeedback = session.lockFeedback,
+                hapticEnabled = progress.hapticEnabled,
+                hintMode = progress.resolvedHintMode(),
+                hapticEngine = hapticEngine,
+                onOptionChanged = onSelectOption,
+                onUnlockPressed = { onUnlockAttempt(stage) }
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // 5. Primary Unlock CTA (when idle/jammed) OR Grammar Explanation + Next Stage Card (when unlocked)
+            if (session.lockFeedback != LockFeedbackState.UNLOCKED) {
+                Button(
+                    onClick = { onUnlockAttempt(stage) },
+                    enabled = !session.isSubmitting,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = kagiColors.brass,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp)
+                        .testTag("confirm_unlock_button")
+                ) {
+                    Text(
+                        text = "${stringResource(R.string.unlock_action)}：「${selectedOption.text}」",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            } else {
+                UnlockSuccessCard(
+                    stage = stage,
+                    session = session,
+                    hasNextStage = stage.stageNumber < totalStages,
+                    onNextStage = onNextStage,
+                    onReplayStage = onReplayStage,
+                    onViewBadges = onOpenBadgesTab
+                )
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+        }
+    }
+}
+
+@Composable
+private fun UnlockSuccessCard(
+    stage: GrammarStage,
+    session: PracticeSessionState,
+    hasNextStage: Boolean,
+    onNextStage: () -> Unit,
+    onReplayStage: () -> Unit,
+    onViewBadges: () -> Unit
+) {
+    val kagiColors = LocalKagiColors.current
+
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = kagiColors.jadeContainer,
+        border = BorderStroke(1.5.dp, kagiColors.jade.copy(alpha = 0.7f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("unlock_success_card")
+    ) {
+        Column(modifier = Modifier.padding(18.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    shape = CircleShape,
+                    color = kagiColors.jade.copy(alpha = 0.2f),
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Filled.CheckCircle,
+                            contentDescription = null,
+                            tint = kagiColors.jade,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Column {
+                    Text(
+                        text = if (session.attemptsOnCurrentStage <= 1) {
+                            "完美一擊・開鎖成功！"
+                        } else {
+                            "語法鎖已開啟！"
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                        color = kagiColors.jade
+                    )
+                    Text(
+                        text = "語法重點：${stage.grammarPoint}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Text(
+                text = stage.explanationZh,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+
+            // Newly unlocked badges banner
+            if (session.newlyEarnedBadges.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = kagiColors.brass.copy(alpha = 0.18f),
+                    border = BorderStroke(1.dp, kagiColors.brass),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("newly_earned_badge_banner")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.EmojiEvents,
+                            contentDescription = null,
+                            tint = kagiColors.brassBright,
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "獲得新成就徽章！",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = kagiColors.brassBright
+                            )
+                            Text(
+                                text = session.newlyEarnedBadges.joinToString("、") { it.title },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onReplayStage,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, kagiColors.jade.copy(alpha = 0.6f)),
+                    modifier = Modifier
+                        .height(50.dp)
+                        .testTag("replay_stage_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Refresh,
+                        contentDescription = null,
+                        tint = kagiColors.jade,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "重練",
+                        color = kagiColors.jade
+                    )
+                }
+
+                Button(
+                    onClick = if (hasNextStage) onNextStage else onViewBadges,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = kagiColors.jade,
+                        contentColor = MaterialTheme.colorScheme.onSecondary
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(50.dp)
+                        .testTag("next_stage_button")
+                ) {
+                    Text(
+                        text = if (hasNextStage) {
+                            "解鎖下一關（LOCK ${(stage.stageNumber + 1).toString().padStart(2, '0')}）"
+                        } else {
+                            "全關卡完鎖！查看徽章"
+                        },
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+    }
+}

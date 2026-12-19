@@ -1,0 +1,132 @@
+{
+  "entities": {
+    "UserProgress": {
+      "title": "UserProgress",
+      "description": "Tracks a user's Japanese grammar stage unlock progression, streak statistics, achievement badges, and tactile dial preferences.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID matching the document ID."
+        },
+        "highestUnlockedStage": {
+          "type": "integer",
+          "description": "1-based index of the highest stage currently unlocked by the user (1 to 100)."
+        },
+        "completedStageIds": {
+          "type": "array",
+          "description": "Bounded list of completed stage IDs (max 100)."
+        },
+        "unlockedBadgeIds": {
+          "type": "array",
+          "description": "Bounded list of earned achievement badge IDs (max 50)."
+        },
+        "currentStreak": {
+          "type": "integer",
+          "description": "Current consecutive first-try unlock streak."
+        },
+        "bestStreak": {
+          "type": "integer",
+          "description": "Highest consecutive unlock streak achieved."
+        },
+        "totalUnlocks": {
+          "type": "integer",
+          "description": "Total successful grammar lock unlocks."
+        },
+        "totalAttempts": {
+          "type": "integer",
+          "description": "Total unlock verification attempts."
+        },
+        "hapticEnabled": {
+          "type": "boolean",
+          "description": "Whether haptic vibration feedback is active."
+        },
+        "hapticHintMode": {
+          "type": "string",
+          "enum": ["FREQUENCY_GUIDE", "EXAM_CHALLENGE"],
+          "description": "Vibration behavior: FREQUENCY_GUIDE varies vibration frequency by lock alignment; EXAM_CHALLENGE uses uniform notch ticks."
+        },
+        "furiganaEnabled": {
+          "type": "boolean",
+          "description": "Whether kanji readings (furigana) are displayed above sentences."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() upon creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on every update."
+        }
+      },
+      "required": [
+        "userId",
+        "highestUnlockedStage",
+        "completedStageIds",
+        "unlockedBadgeIds",
+        "currentStreak",
+        "bestStreak",
+        "totalUnlocks",
+        "totalAttempts",
+        "hapticEnabled",
+        "hapticHintMode",
+        "furiganaEnabled",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StageRecord": {
+      "title": "StageRecord",
+      "description": "Per-stage completion record tracking attempts and first-try mastery for a grammar sentence lock.",
+      "type": "object",
+      "properties": {
+        "stageNumber": {
+          "type": "integer",
+          "description": "1-based stage number (1 to 100)."
+        },
+        "grammarPoint": {
+          "type": "string",
+          "description": "Grammar pattern label unlocked in this stage."
+        },
+        "attempts": {
+          "type": "integer",
+          "description": "Cumulative attempts taken on this stage."
+        },
+        "perfectUnlock": {
+          "type": "boolean",
+          "description": "True if unlocked on the very first attempt."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() upon first unlock."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on update."
+        }
+      },
+      "required": [
+        "stageNumber",
+        "grammarPoint",
+        "attempts",
+        "perfectUnlock",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProgress" },
+      "description": "Per-user unlock progression, earned achievement badges, and dial preferences."
+    },
+    "/users/{userId}/stageRecords/{stageId}": {
+      "schema": { "$ref": "#/entities/StageRecord" },
+      "description": "Per-stage grammar mastery records owned by the user."
+    }
+  }
+}

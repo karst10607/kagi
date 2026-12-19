@@ -1,0 +1,22 @@
+<resources>
+    <string name="app_name">語法開鎖 Kagi</string>
+    <string name="auth_headline">語法開鎖 Kagi</string>
+    <string name="auth_subtitle">轉動機關轉盤，以震動頻率感知正確日語語法，逐關解鎖並收藏專屬成就徽章。</string>
+    <string name="auth_sign_in_google">使用 Google 帳號登入</string>
+    <string name="auth_signing_in">正在連接鎖匠檔案…</string>
+    <string name="nav_practice">語法開鎖</string>
+    <string name="nav_stages">解鎖進度</string>
+    <string name="nav_badges">成就徽章</string>
+    <string name="unlock_action">確認開鎖</string>
+    <string name="next_stage_action">進入下一關</string>
+    <string name="retry_action">重新調整轉盤</string>
+    <string name="sign_out_action">登出帳號</string>
+    <string name="cd_atelier_banner">語法開鎖金屬轉盤背景插畫</string>
+    <string name="cd_lock_core">開鎖鎖芯按鈕</string>
+    <string name="cd_badge_icon">成就徽章圖示</string>
+    <string name="cd_stage_status">關卡解鎖狀態圖示</string>
+    <string name="cd_prev_option">切換上一個語法選項</string>
+    <string name="cd_next_option">切換下一個語法選項</string>
+    <string name="cd_haptic_toggle">震動回饋開關</string>
+    <string name="cd_furigana_toggle">振假名顯示開關</string>
+</resources>

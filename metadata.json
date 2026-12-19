@@ -1,0 +1,6 @@
+{
+  "name": "語法開鎖 Kagi",
+  "description": "透過擬真開鎖轉盤與不同頻率震動回饋，互動式闖關學習日語語法並解鎖關卡與成就徽章。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
