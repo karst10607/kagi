@@ -387,3 +387,135 @@ test("Owner can record built-in and unlimited cloud news stageRecords (stageNumb
       })
   );
 });
+
+function validCustomPack(packId, ts, stageCount = 1) {
+  const stages = [];
+  for (let i = 1; i <= stageCount; i++) {
+    stages.push({
+      id: `${packId}_q${i}`,
+      stageNumber: i,
+      jlptLevel: "N2",
+      questionType: "GRAMMAR",
+      category: "新聞語法",
+      grammarPoint: "〜をめぐって",
+      sentenceBefore: "新法案",
+      sentenceAfter: "議論が続いている。",
+      furiganaHint: "しんほうあん（　）ぎろんが つづいている。",
+      translationZh: "圍繞新法案的討論仍在持續。",
+      options: [
+        { id: "a", text: "をめぐって", reading: "o megutte" },
+        { id: "b", text: "に反して", reading: "ni hanshite" },
+        { id: "c", text: "をはじめ", reading: "o hajime" },
+        { id: "d", text: "のおかげで", reading: "no okage de" },
+      ],
+      correctOptionIndex: 0,
+      explanationZh: "「〜をめぐって」表示圍繞某議題展開討論或爭議。",
+      packId,
+      sourceTitle: "毎日新聞 練習包",
+      sourceUrl: "",
+    });
+  }
+  return {
+    packId,
+    title: "每日新聞私人精讀 12/28",
+    version: 1,
+    sourceName: "毎日新聞（私人精讀）",
+    jlptLevels: ["N2"],
+    questionCount: stageCount,
+    stages,
+    publishedAt: ts,
+    createdAt: ts,
+    updatedAt: ts,
+  };
+}
+
+test("Private customPacks are strictly owner-only and enforce size/schema guards", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const created = new Date(Date.now() - 10000);
+  const packId = "mainichi_20261228_private";
+
+  // Owner can list empty collection and create a valid private pack
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("customPacks").get());
+  await assertSucceeds(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("customPacks")
+      .doc(packId)
+      .set(validCustomPack(packId, created, 2))
+  );
+
+  // Unauthenticated and other users are strictly denied read/list/write/delete
+  await assertFails(
+    unauthDb.collection("users").doc(ALICE_UID).collection("customPacks").doc(packId).get()
+  );
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("customPacks").doc(packId).get()
+  );
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("customPacks").get()
+  );
+  await assertFails(
+    bobDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("customPacks")
+      .doc(packId)
+      .delete()
+  );
+
+  // Reject reserved builtin_core id
+  await assertFails(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("customPacks")
+      .doc("builtin_core")
+      .set(validCustomPack("builtin_core", created, 1))
+  );
+
+  // Reject > 50 stages per pack
+  await assertFails(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("customPacks")
+      .doc("too_large_pack")
+      .set(validCustomPack("too_large_pack", created, 51))
+  );
+
+  // Reject mismatched questionCount vs stages.length
+  const badCount = validCustomPack("bad_count_pack", created, 2);
+  badCount.questionCount = 5;
+  await assertFails(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("customPacks")
+      .doc("bad_count_pack")
+      .set(badCount)
+  );
+
+  // Owner can update while keeping createdAt immutable, and delete
+  const updatedPack = validCustomPack(packId, created, 3);
+  updatedPack.version = 2;
+  updatedPack.updatedAt = new Date(Date.now() - 1000);
+  await assertSucceeds(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("customPacks")
+      .doc(packId)
+      .set(updatedPack)
+  );
+  await assertSucceeds(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("customPacks")
+      .doc(packId)
+      .delete()
+  );
+});

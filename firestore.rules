@@ -95,6 +95,36 @@ service cloud.firestore {
              data.updatedAt <= request.time;
     }
 
+    function isValidCustomPack(data, packId) {
+      return packId != 'builtin_core' &&
+             data.packId is string &&
+             data.packId == packId &&
+             data.title is string &&
+             data.title.size() >= 1 &&
+             data.title.size() <= 120 &&
+             data.version is int &&
+             data.version >= 1 &&
+             data.version <= 100000 &&
+             data.sourceName is string &&
+             data.sourceName.size() <= 120 &&
+             data.jlptLevels is list &&
+             data.jlptLevels.size() >= 1 &&
+             data.jlptLevels.size() <= 5 &&
+             data.jlptLevels[0] is string &&
+             data.questionCount is int &&
+             data.questionCount >= 1 &&
+             data.questionCount <= 50 &&
+             data.stages is list &&
+             data.stages.size() >= 1 &&
+             data.stages.size() <= 50 &&
+             data.stages.size() == data.questionCount &&
+             data.publishedAt is timestamp &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
     match /users/{userId} {
       allow get: if isOwner(userId) && isValidId(userId);
       allow list: if false;
@@ -216,6 +246,72 @@ service cloud.firestore {
                          ]);
 
         allow delete: if isOwner(userId) && isValidId(stageId);
+      }
+
+      // Private user-created / imported question packs (owner-only; never exposed publicly)
+      match /customPacks/{packId} {
+        allow get: if isOwner(userId) && isValidId(packId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(packId) &&
+                         incoming().keys().hasAll([
+                           'packId',
+                           'title',
+                           'version',
+                           'sourceName',
+                           'jlptLevels',
+                           'questionCount',
+                           'stages',
+                           'publishedAt',
+                           'createdAt',
+                           'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'packId',
+                           'title',
+                           'version',
+                           'sourceName',
+                           'jlptLevels',
+                           'questionCount',
+                           'stages',
+                           'publishedAt',
+                           'createdAt',
+                           'updatedAt'
+                         ]) &&
+                         isValidCustomPack(incoming(), packId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(packId) &&
+                         incoming().keys().hasAll([
+                           'packId',
+                           'title',
+                           'version',
+                           'sourceName',
+                           'jlptLevels',
+                           'questionCount',
+                           'stages',
+                           'publishedAt',
+                           'createdAt',
+                           'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'packId',
+                           'title',
+                           'version',
+                           'sourceName',
+                           'jlptLevels',
+                           'questionCount',
+                           'stages',
+                           'publishedAt',
+                           'createdAt',
+                           'updatedAt'
+                         ]) &&
+                         isValidCustomPack(incoming(), packId) &&
+                         incoming().packId == existing().packId &&
+                         incoming().createdAt == existing().createdAt;
+
+        allow delete: if isOwner(userId) && isValidId(packId);
       }
     }
   }

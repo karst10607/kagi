@@ -18,4 +18,10 @@ local.properties
 debug.keystore
 .android-preview/
 *-debug.log
+pipeline/output/
+pipeline/__pycache__/
+**/__pycache__/
+*firebase-adminsdk*.json
+*serviceAccount*.json
+
 

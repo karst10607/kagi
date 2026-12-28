@@ -9,6 +9,7 @@ import com.example.data.CurriculumSyncResult
 import com.example.data.GrammarCurriculum
 import com.example.data.GrammarStage
 import com.example.data.HapticHintMode
+import com.example.data.LocalPackImportResult
 import com.example.data.ProgressRepository
 import com.example.data.StageRecord
 import com.example.data.UserProgress
@@ -249,19 +250,25 @@ class GrammarLockViewModel(
     fun checkCurriculumUpdates(forceRefresh: Boolean = true) {
         if (_syncStatusOverlay.value.first) return
         viewModelScope.launch {
-            _syncStatusOverlay.value = true to if (forceRefresh) "正在檢查雲端題庫更新…" else null
+            _syncStatusOverlay.value = true to if (forceRefresh) "正在檢查雲端與私人題庫更新…" else null
             val message = when (val result = curriculumRepository.checkAndSyncCurriculum(forceRefresh)) {
-                is CurriculumSyncResult.Updated ->
-                    "已同步雲端題庫 v${result.version}（更新 ${result.downloadedPacks} 包、${result.totalCachedStages} 題，支援離線遊玩）"
+                is CurriculumSyncResult.Updated -> {
+                    val personalNote = if (result.personalPacksSynced > 0) {
+                        "（含 ${result.personalPacksSynced} 個個人私人題庫包）"
+                    } else {
+                        ""
+                    }
+                    "已同步題庫 v${result.version}：更新 ${result.downloadedPacks} 包、${result.totalCachedStages} 題$personalNote，支援離線遊玩"
+                }
                 is CurriculumSyncResult.UpToDate ->
                     if (forceRefresh) {
-                        "已是最新題庫版本（v${result.version}，已快取 ${result.cachedPacks} 個雲端題庫包）"
+                        "已是最新題庫（v${result.version}，本機快取共 ${result.cachedPacks} 個擴充題庫包）"
                     } else {
                         null
                     }
                 CurriculumSyncResult.NoRemoteCatalog ->
                     if (forceRefresh) {
-                        "雲端尚未發布每日新聞題庫包，目前使用內建基礎關卡。"
+                        "雲端尚未發布公開題庫包；可透過「匯入本機題庫（.json）」建立個人專屬題庫。"
                     } else {
                         null
                     }
@@ -269,6 +276,51 @@ class GrammarLockViewModel(
                     if (forceRefresh) result.message else null
             }
             _syncStatusOverlay.value = false to message
+        }
+    }
+
+    fun importLocalPackJson(rawJson: String, onComplete: (String) -> Unit = {}) {
+        if (_syncStatusOverlay.value.first) return
+        viewModelScope.launch {
+            _syncStatusOverlay.value = true to "正在解析並匯入題庫檔…"
+            val message = when (
+                val result = curriculumRepository.importPackFromJson(
+                    rawJson = rawJson,
+                    syncToPersonalCloudIfSignedIn = true
+                )
+            ) {
+                is LocalPackImportResult.Imported -> {
+                    if (result.syncedToPersonalCloud) {
+                        "已匯入「${result.packTitle}」（${result.stageCount} 題），並同步至您的個人私人雲端（僅本人可見）。"
+                    } else {
+                        result.note ?: "已匯入「${result.packTitle}」（${result.stageCount} 題）至本機離線題庫。"
+                    }
+                }
+                is LocalPackImportResult.Failed -> "匯入失敗：${result.message}"
+            }
+            _syncStatusOverlay.value = false to message
+            onComplete(message)
+        }
+    }
+
+    fun deleteCustomPack(pack: CurriculumPack, onComplete: (String) -> Unit = {}) {
+        viewModelScope.launch {
+            val activeBelongsToPack = allStages.value
+                .firstOrNull { it.id == _sessionState.value.activeStageId }
+                ?.packId == pack.packId
+            val result = curriculumRepository.deleteCustomOrLocalPack(pack)
+            if (activeBelongsToPack) {
+                _sessionState.value = PracticeSessionState(
+                    activeStageId = GrammarCurriculum.stages.first().id
+                )
+            }
+            val msg = if (result.isSuccess) {
+                "已移除題庫包「${pack.title}」。"
+            } else {
+                "已從本機移除「${pack.title}」（雲端刪除將於下次連線同步）。"
+            }
+            _syncStatusOverlay.value = false to msg
+            onComplete(msg)
         }
     }
 

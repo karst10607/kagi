@@ -60,7 +60,8 @@ data class CachedPackEntity(
     val jlptLevelsCsv: String,
     val questionCount: Int,
     val publishedAtMillis: Long,
-    val updatedAtMillis: Long
+    val updatedAtMillis: Long,
+    val origin: String = CurriculumPackOrigin.PUBLIC_CLOUD.name
 )
 
 @Entity(
@@ -134,8 +135,20 @@ interface CurriculumDao {
     @Query("SELECT * FROM cached_packs ORDER BY publishedAtMillis DESC, updatedAtMillis DESC, packId ASC")
     suspend fun getPacksOnce(): List<CachedPackEntity>
 
+    @Query("SELECT * FROM cached_packs WHERE origin = :origin ORDER BY publishedAtMillis DESC, updatedAtMillis DESC, packId ASC")
+    suspend fun getPacksByOriginOnce(origin: String): List<CachedPackEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertPack(pack: CachedPackEntity)
+
+    @Query("DELETE FROM cached_packs WHERE packId = :packId")
+    suspend fun deletePackById(packId: String)
+
+    @Query("DELETE FROM cached_packs WHERE origin = :origin AND packId NOT IN (:validPackIds)")
+    suspend fun deletePacksByOriginNotIn(origin: String, validPackIds: List<String>)
+
+    @Query("DELETE FROM cached_packs WHERE origin = :origin")
+    suspend fun deleteAllPacksByOrigin(origin: String)
 
     @Query("DELETE FROM cached_packs WHERE packId NOT IN (:validPackIds)")
     suspend fun deletePacksNotIn(validPackIds: List<String>)
@@ -152,6 +165,12 @@ interface CurriculumDao {
     @Query("DELETE FROM cached_stages WHERE packId = :packId")
     suspend fun deleteStagesForPack(packId: String)
 
+    @Query("DELETE FROM cached_stages WHERE packId IN (SELECT packId FROM cached_packs WHERE origin = :origin) AND packId NOT IN (:validPackIds)")
+    suspend fun deleteStagesByOriginNotIn(origin: String, validPackIds: List<String>)
+
+    @Query("DELETE FROM cached_stages WHERE packId IN (SELECT packId FROM cached_packs WHERE origin = :origin)")
+    suspend fun deleteStagesByOrigin(origin: String)
+
     @Query("DELETE FROM cached_stages WHERE packId NOT IN (:validPackIds)")
     suspend fun deleteStagesNotInPacks(validPackIds: List<String>)
 
@@ -164,6 +183,23 @@ interface CurriculumDao {
         deleteStagesForPack(pack.packId)
         if (stages.isNotEmpty()) {
             upsertStages(stages)
+        }
+    }
+
+    @Transaction
+    suspend fun deletePackWithStages(packId: String) {
+        deleteStagesForPack(packId)
+        deletePackById(packId)
+    }
+
+    @Transaction
+    suspend fun pruneRemovedPacksByOrigin(origin: String, validPackIds: List<String>) {
+        if (validPackIds.isEmpty()) {
+            deleteStagesByOrigin(origin)
+            deleteAllPacksByOrigin(origin)
+        } else {
+            deleteStagesByOriginNotIn(origin, validPackIds)
+            deletePacksByOriginNotIn(origin, validPackIds)
         }
     }
 
@@ -187,7 +223,7 @@ interface CurriculumDao {
         CachedPackEntity::class,
         CachedStageEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class KagiDatabase : RoomDatabase() {
@@ -261,6 +297,14 @@ abstract class KagiDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE cached_packs ADD COLUMN origin TEXT NOT NULL DEFAULT 'PUBLIC_CLOUD'"
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: KagiDatabase? = null
 
@@ -270,7 +314,7 @@ abstract class KagiDatabase : RoomDatabase() {
                     context.applicationContext,
                     KagiDatabase::class.java,
                     "kagi_grammar_offline.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { INSTANCE = it }
             }

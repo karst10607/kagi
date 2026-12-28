@@ -1,6 +1,8 @@
 package com.example.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -68,6 +70,9 @@ import com.example.ui.theme.LocalKagiColors
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private enum class AppTab(
     val labelRes: Int,
@@ -120,6 +125,7 @@ fun AppContent() {
             }
             if (user != null) {
                 viewModel.syncCloudProgressNow()
+                viewModel.checkCurriculumUpdates(forceRefresh = false)
             }
         }
         firebaseAuth?.addAuthStateListener(listener)
@@ -137,6 +143,7 @@ fun AppContent() {
             onAuthSuccess = {
                 cloudUser = readCurrentCloudUser()
                 viewModel.syncCloudProgressNow()
+                viewModel.checkCurriculumUpdates(forceRefresh = false)
             },
             onUnauthenticated = { /* Remain smoothly in offline/local mode */ }
         )
@@ -164,6 +171,7 @@ fun AppContent() {
                 isCloudAuthBusy = false
                 cloudUser = readCurrentCloudUser()
                 viewModel.syncCloudProgressNow { msg -> cloudAuthMessage = msg }
+                viewModel.checkCurriculumUpdates(forceRefresh = false)
             },
             onAuthError = { err ->
                 isCloudAuthBusy = false
@@ -186,6 +194,33 @@ fun AppContent() {
                 cloudAuthMessage = "已登出雲端帳號，本機進度與離線題庫皆保留。"
             }
         )
+    }
+
+    val importPackLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            coroutineScope.launch {
+                val rawText = withContext(Dispatchers.IO) {
+                    try {
+                        context.contentResolver.openInputStream(uri)?.use { stream ->
+                            stream.bufferedReader(Charsets.UTF_8).readText()
+                        }
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+                if (rawText != null) {
+                    viewModel.importLocalPackJson(rawText)
+                } else {
+                    viewModel.importLocalPackJson("")
+                }
+            }
+        }
+    }
+
+    val onImportLocalPack = {
+        importPackLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -245,7 +280,8 @@ fun AppContent() {
                         onSignOutCloud = onSignOutCloud,
                         onSyncCloudProgress = {
                             viewModel.syncCloudProgressNow { msg -> cloudAuthMessage = msg }
-                        }
+                        },
+                        onImportLocalPack = onImportLocalPack
                     )
                 }
             }
@@ -300,6 +336,7 @@ fun AppContent() {
                     onSyncCloudProgress = {
                         viewModel.syncCloudProgressNow { msg -> cloudAuthMessage = msg }
                     },
+                    onImportLocalPack = onImportLocalPack,
                     modifier = Modifier.padding(innerPadding)
                 )
             }
@@ -332,6 +369,7 @@ private fun ShellTabContent(
     onSignInCloud: () -> Unit,
     onSignOutCloud: () -> Unit,
     onSyncCloudProgress: () -> Unit,
+    onImportLocalPack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val progress = bundle.progress
@@ -421,6 +459,10 @@ private fun ShellTabContent(
                 },
                 onCheckCurriculumUpdates = {
                     viewModel.checkCurriculumUpdates(forceRefresh = true)
+                },
+                onImportLocalPack = onImportLocalPack,
+                onDeleteCustomPack = { pack ->
+                    viewModel.deleteCustomPack(pack)
                 },
                 onSignInCloud = onSignInCloud,
                 onSignOutCloud = onSignOutCloud,

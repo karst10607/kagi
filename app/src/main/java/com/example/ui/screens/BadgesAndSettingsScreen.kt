@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.filled.OfflinePin
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material.icons.filled.WorkspacePremium
@@ -44,6 +46,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -71,6 +74,7 @@ import com.example.R
 import com.example.data.BadgeDefinition
 import com.example.data.CloudUserInfo
 import com.example.data.CurriculumPack
+import com.example.data.CurriculumPackOrigin
 import com.example.data.GrammarCurriculum
 import com.example.data.HapticHintMode
 import com.example.haptics.HapticTestSample
@@ -94,6 +98,8 @@ fun BadgesAndSettingsScreen(
     onSelectHintMode: (HapticHintMode) -> Unit,
     onToggleFurigana: (Boolean) -> Unit,
     onCheckCurriculumUpdates: () -> Unit,
+    onImportLocalPack: () -> Unit = {},
+    onDeleteCustomPack: (CurriculumPack) -> Unit = {},
     onSignInCloud: () -> Unit,
     onSignOutCloud: () -> Unit,
     onSyncCloudProgress: () -> Unit,
@@ -105,8 +111,41 @@ fun BadgesAndSettingsScreen(
     val unlockedSet = progress.unlockedBadgeIds.toSet()
     val badges = GrammarCurriculum.badges
     val currentHintMode = progress.hapticHintMode
-    val cloudPackCount = allPacks.count { !it.isBuiltin }
+    val publicPackCount = allPacks.count { it.origin == CurriculumPackOrigin.PUBLIC_CLOUD }
+    val customPacks = allPacks.filter { it.isDeletable }
     var showResetDialog by remember { mutableStateOf(false) }
+    var packPendingDelete by remember { mutableStateOf<CurriculumPack?>(null) }
+
+    packPendingDelete?.let { targetPack ->
+        AlertDialog(
+            onDismissRequest = { packPendingDelete = null },
+            title = { Text("移除自訂題庫包？") },
+            text = {
+                Text(
+                    if (targetPack.origin == CurriculumPackOrigin.PERSONAL_CLOUD) {
+                        "這將會移除「${targetPack.title}」（包含個人雲端與本機快取，歷史學習統計仍會保留）。"
+                    } else {
+                        "這將會從本機移除「${targetPack.title}」（歷史學習統計仍會保留）。"
+                    }
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        packPendingDelete = null
+                        onDeleteCustomPack(targetPack)
+                    }
+                ) {
+                    Text("確認移除", color = kagiColors.vermilion)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { packPendingDelete = null }) {
+                    Text("取消")
+                }
+            }
+        )
+    }
 
     if (showResetDialog) {
         AlertDialog(
@@ -273,7 +312,7 @@ fun BadgesAndSettingsScreen(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "每日新聞題庫同步與離線快取",
+                                    text = "題庫同步、私人題庫與本機匯入",
                                     style = MaterialTheme.typography.titleMedium,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
@@ -286,7 +325,7 @@ fun BadgesAndSettingsScreen(
                                     text = if (syncUiState.syncedVersion > 0) {
                                         "v${syncUiState.syncedVersion}"
                                     } else {
-                                        "內建保底"
+                                        "離線就緒"
                                     },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = kagiColors.jade,
@@ -298,7 +337,19 @@ fun BadgesAndSettingsScreen(
                         Spacer(modifier = Modifier.height(6.dp))
 
                         Text(
-                            text = "目前本機共有 $totalStagesCount 題可完全離線練習（內建 15 題 + 已快取 $cloudPackCount 個雲端新聞題庫包，支援 N1–N5 語法與詞彙）。",
+                            text = "本機共有 $totalStagesCount 題可離線練習（內建 15 題・公開 $publicPackCount 包・私人/本機 ${customPacks.size} 包，支援 N1–N5 語法與詞彙）。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        Spacer(modifier = Modifier.height(4.dp))
+
+                        Text(
+                            text = if (cloudUser != null) {
+                                "已登入 Google：匯入的 .json 題庫將同步至您專屬的私人雲端（僅本人可見），其他手機登入同帳號即可同步。"
+                            } else {
+                                "未登入狀態：匯入的 .json 題庫僅儲存於本機 Room，不公開、完全離線可用。"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -341,7 +392,7 @@ fun BadgesAndSettingsScreen(
                                     color = MaterialTheme.colorScheme.onSecondary
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("正在檢查題庫更新…")
+                                Text("正在同步題庫…")
                             } else {
                                 Icon(
                                     imageVector = Icons.Filled.CloudSync,
@@ -350,9 +401,89 @@ fun BadgesAndSettingsScreen(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "檢查題庫更新",
+                                    text = "檢查雲端與私人題庫更新",
                                     fontWeight = FontWeight.Bold
                                 )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        OutlinedButton(
+                            onClick = onImportLocalPack,
+                            enabled = !syncUiState.isSyncing,
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, kagiColors.brass.copy(alpha = 0.7f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("import_local_pack_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.UploadFile,
+                                contentDescription = null,
+                                tint = kagiColors.brassBright,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "匯入本機題庫（.json）",
+                                color = kagiColors.brassBright,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        if (customPacks.isNotEmpty()) {
+                            HorizontalDivider(
+                                modifier = Modifier.padding(vertical = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant
+                            )
+                            Text(
+                                text = "我的自訂／私人題庫包（${customPacks.size}）",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                customPacks.forEach { pack ->
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainer,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = pack.title,
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = "${pack.origin.label}・${pack.questionCount} 題",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = { packPendingDelete = pack },
+                                                modifier = Modifier.testTag("delete_pack_${pack.packId}")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.DeleteOutline,
+                                                    contentDescription = "移除題庫包",
+                                                    tint = kagiColors.vermilion
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

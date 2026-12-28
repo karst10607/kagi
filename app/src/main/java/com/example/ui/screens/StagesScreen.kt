@@ -52,6 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.CurriculumPack
+import com.example.data.CurriculumPackOrigin
 import com.example.data.GrammarCurriculum
 import com.example.data.GrammarStage
 import com.example.data.JlptLevel
@@ -329,7 +330,7 @@ fun StagesScreen(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "N2／N1 與詞彙題型將隨雲端每日新聞題庫包更新自動下載並快取至本機。",
+                                text = "N2／N1 與詞彙題型可透過雲端同步，或於「成就徽章／設定」頁匯入本機 .json 私人題庫包離線練習。",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -393,19 +394,21 @@ fun StagesScreen(
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Surface(
                                         shape = RoundedCornerShape(6.dp),
-                                        color = if (pack.isBuiltin) {
-                                            MaterialTheme.colorScheme.surfaceContainerHigh
-                                        } else {
-                                            kagiColors.jadeContainer
+                                        color = when (pack.origin) {
+                                            CurriculumPackOrigin.BUILTIN -> MaterialTheme.colorScheme.surfaceContainerHigh
+                                            CurriculumPackOrigin.LOCAL_IMPORT -> kagiColors.brass.copy(alpha = 0.2f)
+                                            CurriculumPackOrigin.PERSONAL_CLOUD,
+                                            CurriculumPackOrigin.PUBLIC_CLOUD -> kagiColors.jadeContainer
                                         }
                                     ) {
                                         Text(
-                                            text = if (pack.isBuiltin) "逐關解鎖" else "自由直刷",
+                                            text = pack.origin.label,
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = if (pack.isBuiltin) {
-                                                kagiColors.brassBright
-                                            } else {
-                                                kagiColors.jade
+                                            color = when (pack.origin) {
+                                                CurriculumPackOrigin.BUILTIN,
+                                                CurriculumPackOrigin.LOCAL_IMPORT -> kagiColors.brassBright
+                                                CurriculumPackOrigin.PERSONAL_CLOUD,
+                                                CurriculumPackOrigin.PUBLIC_CLOUD -> kagiColors.jade
                                             },
                                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                         )

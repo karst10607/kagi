@@ -235,16 +235,51 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "CustomPack": {
+      "title": "CustomPack",
+      "description": "Private owner-only user-created or locally imported JLPT N5-N1 grammar & vocabulary pack (max 50 stages per pack).",
+      "type": "object",
+      "properties": {
+        "packId": { "type": "string" },
+        "title": { "type": "string" },
+        "version": { "type": "integer" },
+        "sourceName": { "type": "string" },
+        "jlptLevels": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["N5", "N4", "N3", "N2", "N1"] }
+        },
+        "questionCount": { "type": "integer" },
+        "stages": {
+          "type": "array",
+          "description": "List of 1-50 GrammarStage objects."
+        },
+        "publishedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "packId",
+        "title",
+        "version",
+        "sourceName",
+        "jlptLevels",
+        "questionCount",
+        "stages",
+        "publishedAt",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
     "/curriculumMeta/{metaId}": {
       "schema": { "$ref": "#/entities/CurriculumMeta" },
-      "description": "Public read-only catalog metadata (e.g. /curriculumMeta/current) updated by external pipeline."
+      "description": "Public read-only catalog metadata (e.g. /curriculumMeta/current) for original non-copyrighted curriculum packs."
     },
     "/curriculumPacks/{packId}": {
       "schema": { "$ref": "#/entities/CurriculumPack" },
-      "description": "Public read-only JLPT N5-N1 grammar & vocabulary question packs updated by external pipeline."
+      "description": "Public read-only original JLPT N5-N1 grammar & vocabulary packs updated by external pipeline."
     },
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProgress" },
@@ -253,6 +288,10 @@
     "/users/{userId}/stageRecords/{stageId}": {
       "schema": { "$ref": "#/entities/StageRecord" },
       "description": "Per-stage grammar & vocabulary mastery records owned by the user (supports unlimited cloud pack stages)."
+    },
+    "/users/{userId}/customPacks/{packId}": {
+      "schema": { "$ref": "#/entities/CustomPack" },
+      "description": "Private owner-only custom packs imported or created by the user; strictly inaccessible to other users."
     }
   }
 }

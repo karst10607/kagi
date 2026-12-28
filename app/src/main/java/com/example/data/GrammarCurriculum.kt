@@ -23,6 +23,18 @@ enum class QuestionType(val label: String) {
     }
 }
 
+enum class CurriculumPackOrigin(val label: String) {
+    BUILTIN("逐關解鎖"),
+    PUBLIC_CLOUD("公開題庫"),
+    PERSONAL_CLOUD("私人同步"),
+    LOCAL_IMPORT("本機匯入");
+
+    companion object {
+        fun fromRaw(raw: String?): CurriculumPackOrigin =
+            entries.firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) } ?: PUBLIC_CLOUD
+    }
+}
+
 data class GrammarOption(
     val id: String,
     val text: String,
@@ -60,8 +72,17 @@ data class CurriculumPack(
     val questionCount: Int = 0,
     val publishedAtMillis: Long = 0L,
     val updatedAtMillis: Long = 0L,
-    val isBuiltin: Boolean = false
-)
+    val isBuiltin: Boolean = false,
+    val origin: CurriculumPackOrigin = if (isBuiltin) {
+        CurriculumPackOrigin.BUILTIN
+    } else {
+        CurriculumPackOrigin.PUBLIC_CLOUD
+    }
+) {
+    val isDeletable: Boolean
+        get() = origin == CurriculumPackOrigin.LOCAL_IMPORT ||
+            origin == CurriculumPackOrigin.PERSONAL_CLOUD
+}
 
 data class BadgeDefinition(
     val id: String,
@@ -437,7 +458,8 @@ object GrammarCurriculum {
         sourceName = "內建精選題庫",
         jlptLevels = listOf(JlptLevel.N5, JlptLevel.N4, JlptLevel.N3),
         questionCount = stages.size,
-        isBuiltin = true
+        isBuiltin = true,
+        origin = CurriculumPackOrigin.BUILTIN
     )
 
     fun stageByNumber(number: Int): GrammarStage =
