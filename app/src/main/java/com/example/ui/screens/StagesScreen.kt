@@ -44,12 +44,12 @@ import com.example.data.GrammarCurriculum
 import com.example.data.GrammarStage
 import com.example.data.JlptLevel
 import com.example.data.StageRecord
-import com.example.ui.CloudProgressBundle
+import com.example.ui.LocalProgressBundle
 import com.example.ui.theme.LocalKagiColors
 
 @Composable
 fun StagesScreen(
-    bundle: CloudProgressBundle,
+    bundle: LocalProgressBundle,
     activeStageNumber: Int,
     onSelectStage: (Int) -> Unit,
     modifier: Modifier = Modifier
@@ -59,7 +59,7 @@ fun StagesScreen(
     val recordsById = bundle.stageRecords.associateBy { it.stageId }
     val totalStages = GrammarCurriculum.stages.size
     val completedSet = progress.completedStageIds.toSet()
-    val highestUnlocked = progress.highestUnlockedStage.toInt().coerceIn(1, totalStages)
+    val highestUnlocked = progress.highestUnlockedStage.coerceIn(1, totalStages)
     val perfectCount = bundle.stageRecords.count { it.perfectUnlock }
     val completionRatio = if (totalStages > 0) completedSet.size.toFloat() / totalStages else 0f
 

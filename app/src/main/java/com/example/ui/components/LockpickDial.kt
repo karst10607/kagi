@@ -43,14 +43,20 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -97,6 +103,7 @@ fun LockpickDialSection(
     selectedOptionIndex: Int,
     lockFeedback: LockFeedbackState,
     hapticEnabled: Boolean,
+    continuousVibrationEnabled: Boolean,
     hintMode: HapticHintMode,
     hapticEngine: LockHapticEngine,
     onOptionChanged: (Int) -> Unit,
@@ -105,6 +112,26 @@ fun LockpickDialSection(
 ) {
     val kagiColors = LocalKagiColors.current
     val scope = rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var isScreenResumed by remember { mutableStateOf(true) }
+
+    DisposableEffect(lifecycleOwner, hapticEngine) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> isScreenResumed = true
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
+                    isScreenResumed = false
+                    hapticEngine.stopContinuousVibration()
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            hapticEngine.stopContinuousVibration()
+        }
+    }
 
     val targetAngleDeg = (correctOptionIndex * 90f)
     val dialAngle = remember(stageKey) { Animatable(selectedOptionIndex * 90f) }
@@ -114,6 +141,7 @@ fun LockpickDialSection(
 
     // Keep latest parameters available inside pointerInput without restarting gesture detector
     val latestHapticEnabled by rememberUpdatedState(hapticEnabled)
+    val latestContinuousEnabled by rememberUpdatedState(continuousVibrationEnabled)
     val latestHintMode by rememberUpdatedState(hintMode)
     val latestTargetAngle by rememberUpdatedState(targetAngleDeg)
     val latestLockFeedback by rememberUpdatedState(lockFeedback)
@@ -150,6 +178,32 @@ fun LockpickDialSection(
     val activeTier = hapticEngine.resolveTier(currentProximity, hintMode)
     val liveFrequencyHz = hapticEngine.estimatedFrequencyHz(currentProximity, hintMode)
 
+    // Drive continuous looping vibration smoothly whenever enabled & unsolved in foreground
+    LaunchedEffect(
+        isScreenResumed,
+        hapticEnabled,
+        continuousVibrationEnabled,
+        hintMode,
+        activeTier,
+        lockFeedback,
+        stageKey
+    ) {
+        if (!isScreenResumed || !hapticEnabled || !continuousVibrationEnabled || lockFeedback == LockFeedbackState.UNLOCKED) {
+            hapticEngine.stopContinuousVibration()
+            return@LaunchedEffect
+        }
+        if (lockFeedback == LockFeedbackState.JAMMED) {
+            // Let the wrong-answer jam double-thud finish before resuming continuous vibration
+            delay(320L)
+        }
+        hapticEngine.startOrUpdateContinuousVibration(
+            proximity = currentProximity,
+            hintMode = hintMode,
+            enabled = hapticEnabled,
+            continuousEnabled = continuousVibrationEnabled
+        )
+    }
+
     val accentColor by animateColorAsState(
         targetValue = when {
             lockFeedback == LockFeedbackState.UNLOCKED -> kagiColors.jade
@@ -170,10 +224,12 @@ fun LockpickDialSection(
         // 1. Live Vibration Frequency Oscilloscope Strip
         FrequencyTelemetryBar(
             tier = activeTier,
+            hintMode = hintMode,
             frequencyHz = liveFrequencyHz,
             proximity = if (hintMode == HapticHintMode.EXAM_CHALLENGE) 0.35f else currentProximity,
             accentColor = accentColor,
             hapticEnabled = hapticEnabled,
+            continuousVibrationEnabled = continuousVibrationEnabled && hintMode != HapticHintMode.EXAM_CHALLENGE,
             unlocked = lockFeedback == LockFeedbackState.UNLOCKED
         )
 
@@ -190,11 +246,13 @@ fun LockpickDialSection(
                     lastNotchIndex = newIdx
                     latestOnOptionChanged(newIdx)
                     val notchProx = hapticEngine.computeProximity(newIdx * 90f, latestTargetAngle)
-                    hapticEngine.playOptionNotchVibration(
-                        proximity = notchProx,
-                        hintMode = latestHintMode,
-                        enabled = latestHapticEnabled
-                    )
+                    if (!latestContinuousEnabled || latestHintMode == HapticHintMode.EXAM_CHALLENGE) {
+                        hapticEngine.playOptionNotchVibration(
+                            proximity = notchProx,
+                            hintMode = latestHintMode,
+                            enabled = latestHapticEnabled
+                        )
+                    }
                 }
             }
         )
@@ -251,11 +309,13 @@ fun LockpickDialSection(
                                 }
                                 latestOnOptionChanged(snappedIdx)
                                 val prox = hapticEngine.computeProximity(snappedIdx * 90f, latestTargetAngle)
-                                hapticEngine.playOptionNotchVibration(
-                                    proximity = prox,
-                                    hintMode = latestHintMode,
-                                    enabled = latestHapticEnabled
-                                )
+                                if (!latestContinuousEnabled || latestHintMode == HapticHintMode.EXAM_CHALLENGE) {
+                                    hapticEngine.playOptionNotchVibration(
+                                        proximity = prox,
+                                        hintMode = latestHintMode,
+                                        enabled = latestHapticEnabled
+                                    )
+                                }
                             },
                             onDrag = { change, _ ->
                                 if (latestLockFeedback == LockFeedbackState.UNLOCKED) return@detectDragGestures
@@ -277,14 +337,16 @@ fun LockpickDialSection(
                                 scope.launch { dialAngle.snapTo(nextAngle) }
 
                                 val prox = hapticEngine.computeProximity(nextAngle, latestTargetAngle)
-                                val bucket = (nextAngle / 15f).roundToInt()
-                                if (bucket != lastMicroTickBucket) {
-                                    lastMicroTickBucket = bucket
-                                    hapticEngine.playMicroDetent(
-                                        proximity = prox,
-                                        hintMode = latestHintMode,
-                                        enabled = latestHapticEnabled
-                                    )
+                                if (!latestContinuousEnabled || latestHintMode == HapticHintMode.EXAM_CHALLENGE) {
+                                    val bucket = (nextAngle / 15f).roundToInt()
+                                    if (bucket != lastMicroTickBucket) {
+                                        lastMicroTickBucket = bucket
+                                        hapticEngine.playMicroDetent(
+                                            proximity = prox,
+                                            hintMode = latestHintMode,
+                                            enabled = latestHapticEnabled
+                                        )
+                                    }
                                 }
 
                                 val hoveredIdx = angleToOptionIndex(nextAngle)
@@ -295,11 +357,13 @@ fun LockpickDialSection(
                                         hoveredIdx * 90f,
                                         latestTargetAngle
                                     )
-                                    hapticEngine.playOptionNotchVibration(
-                                        proximity = notchProx,
-                                        hintMode = latestHintMode,
-                                        enabled = latestHapticEnabled
-                                    )
+                                    if (!latestContinuousEnabled || latestHintMode == HapticHintMode.EXAM_CHALLENGE) {
+                                        hapticEngine.playOptionNotchVibration(
+                                            proximity = notchProx,
+                                            hintMode = latestHintMode,
+                                            enabled = latestHapticEnabled
+                                        )
+                                    }
                                 }
                             }
                         )
@@ -446,11 +510,13 @@ fun LockpickDialSection(
                                 lastNotchIndex = idx
                                 onOptionChanged(idx)
                                 val prox = hapticEngine.computeProximity(idx * 90f, targetAngleDeg)
-                                hapticEngine.playOptionNotchVibration(
-                                    proximity = prox,
-                                    hintMode = hintMode,
-                                    enabled = hapticEnabled
-                                )
+                                if (!continuousVibrationEnabled || hintMode == HapticHintMode.EXAM_CHALLENGE) {
+                                    hapticEngine.playOptionNotchVibration(
+                                        proximity = prox,
+                                        hintMode = hintMode,
+                                        enabled = hapticEnabled
+                                    )
+                                }
                             }
                     ) {
                         Box(
@@ -523,10 +589,12 @@ fun LockpickDialSection(
 @Composable
 private fun FrequencyTelemetryBar(
     tier: ResonanceTier,
+    hintMode: HapticHintMode,
     frequencyHz: Int,
     proximity: Float,
     accentColor: Color,
     hapticEnabled: Boolean,
+    continuousVibrationEnabled: Boolean,
     unlocked: Boolean
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "waveAnim")
@@ -540,6 +608,11 @@ private fun FrequencyTelemetryBar(
         ),
         label = "pulsePhase"
     )
+
+    val modeTierLabel = when (hintMode) {
+        HapticHintMode.PULSE_PATTERN -> tier.patternLabelZh
+        else -> tier.labelZh
+    }
 
     Surface(
         shape = RoundedCornerShape(14.dp),
@@ -556,7 +629,10 @@ private fun FrequencyTelemetryBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
                 Icon(
                     imageVector = Icons.Filled.Vibration,
                     contentDescription = null,
@@ -569,17 +645,27 @@ private fun FrequencyTelemetryBar(
                         text = if (unlocked) {
                             "鎖芯已完全開啟"
                         } else if (!hapticEnabled) {
-                            "${tier.labelZh}（靜音視覺模式）"
+                            "$modeTierLabel（靜音視覺）"
+                        } else if (continuousVibrationEnabled) {
+                            "持續共振・$modeTierLabel"
                         } else {
-                            tier.labelZh
+                            modeTierLabel
                         },
                         style = MaterialTheme.typography.labelLarge,
-                        color = accentColor
+                        color = accentColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "左右滑動選項條或旋轉轉盤感受震動頻率",
+                        text = if (continuousVibrationEnabled && hapticEnabled && !unlocked) {
+                            "持續震動中：轉動轉盤即可即時感受到頻率升降"
+                        } else {
+                            "滑動選項條或旋轉轉盤感受震動頻率變化"
+                        },
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

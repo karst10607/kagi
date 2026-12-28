@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material.icons.filled.Waves
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -54,13 +55,15 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.GrammarCurriculum
 import com.example.data.GrammarStage
+import com.example.data.HapticHintMode
 import com.example.haptics.LockHapticEngine
-import com.example.ui.CloudProgressBundle
+import com.example.ui.LocalProgressBundle
 import com.example.ui.LockFeedbackState
 import com.example.ui.PracticeSessionState
 import com.example.ui.components.LockpickDialSection
@@ -68,7 +71,7 @@ import com.example.ui.theme.LocalKagiColors
 
 @Composable
 fun PracticeScreen(
-    bundle: CloudProgressBundle,
+    bundle: LocalProgressBundle,
     session: PracticeSessionState,
     hapticEngine: LockHapticEngine,
     onSelectOption: (Int) -> Unit,
@@ -77,6 +80,8 @@ fun PracticeScreen(
     onNextStage: () -> Unit,
     onReplayStage: () -> Unit,
     onToggleFurigana: () -> Unit,
+    onToggleContinuousVibration: () -> Unit,
+    onSelectHintMode: (HapticHintMode) -> Unit,
     onOpenStagesTab: () -> Unit,
     onOpenBadgesTab: () -> Unit,
     modifier: Modifier = Modifier
@@ -85,7 +90,7 @@ fun PracticeScreen(
     val progress = bundle.progress
     val totalStages = GrammarCurriculum.stages.size
     val stage = GrammarCurriculum.stageByNumber(session.activeStageNumber)
-    val highestUnlocked = progress.highestUnlockedStage.toInt().coerceIn(1, totalStages)
+    val highestUnlocked = progress.highestUnlockedStage.coerceIn(1, totalStages)
     val completedCount = progress.completedStageIds.size.coerceAtMost(totalStages)
     val badgeCount = progress.unlockedBadgeIds.size
     val totalBadges = GrammarCurriculum.badges.size
@@ -124,6 +129,7 @@ fun PracticeScreen(
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
+                                .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .clickable(onClick = onOpenStagesTab)
                                 .padding(vertical = 4.dp, horizontal = 4.dp)
@@ -147,7 +153,6 @@ fun PracticeScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            // Streak chip
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
                                 color = kagiColors.vermilion.copy(alpha = 0.14f)
@@ -171,7 +176,6 @@ fun PracticeScreen(
                                 }
                             }
 
-                            // Badges chip (clickable to view badges)
                             Surface(
                                 onClick = onOpenBadgesTab,
                                 shape = RoundedCornerShape(10.dp),
@@ -199,7 +203,7 @@ fun PracticeScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
 
                     LinearProgressIndicator(
                         progress = {
@@ -216,7 +220,7 @@ fun PracticeScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             // 2. Stage Selector Bar & Japanese Grammar Sentence Card
             Surface(
@@ -236,7 +240,6 @@ fun PracticeScreen(
                     .testTag("sentence_display_card")
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    // Stage header row
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -255,34 +258,32 @@ fun PracticeScreen(
                                 )
                             }
 
-                            Column {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = "LOCK ${stage.stageNumber.toString().padStart(2, '0')}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = kagiColors.brass
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer
+                                ) {
                                     Text(
-                                        text = "LOCK ${stage.stageNumber.toString().padStart(2, '0')}",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = kagiColors.brass
+                                        text = "${stage.jlptLevel.label}・${stage.category}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                     )
+                                }
+                                if (isStageAlreadyCleared) {
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Surface(
-                                        shape = RoundedCornerShape(6.dp),
-                                        color = MaterialTheme.colorScheme.primaryContainer
-                                    ) {
-                                        Text(
-                                            text = "${stage.jlptLevel.label}・${stage.category}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                        )
-                                    }
-                                    if (isStageAlreadyCleared) {
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Icon(
-                                            imageVector = Icons.Filled.CheckCircle,
-                                            contentDescription = "已通關",
-                                            tint = kagiColors.jade,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
+                                    Icon(
+                                        imageVector = Icons.Filled.CheckCircle,
+                                        contentDescription = "已通關",
+                                        tint = kagiColors.jade,
+                                        modifier = Modifier.size(16.dp)
+                                    )
                                 }
                             }
 
@@ -299,27 +300,42 @@ fun PracticeScreen(
                             }
                         }
 
-                        // Quick Furigana Toggle Button
-                        IconButton(
-                            onClick = onToggleFurigana,
-                            modifier = Modifier.testTag("toggle_furigana_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Translate,
-                                contentDescription = stringResource(R.string.cd_furigana_toggle),
-                                tint = if (progress.furiganaEnabled) {
-                                    kagiColors.brassBright
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                modifier = Modifier.size(20.dp)
-                            )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = onToggleContinuousVibration,
+                                modifier = Modifier.testTag("quick_continuous_vibration_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Waves,
+                                    contentDescription = "持續震動開關",
+                                    tint = if (progress.continuousVibrationEnabled && progress.hapticEnabled) {
+                                        kagiColors.jade
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = onToggleFurigana,
+                                modifier = Modifier.testTag("toggle_furigana_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Translate,
+                                    contentDescription = stringResource(R.string.cd_furigana_toggle),
+                                    tint = if (progress.furiganaEnabled) {
+                                        kagiColors.brassBright
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                     }
 
                     Spacer(modifier = Modifier.height(6.dp))
 
-                    // Highlighted Japanese Sentence with Live Blank Preview
                     val blankHighlightColor = when (session.lockFeedback) {
                         LockFeedbackState.UNLOCKED -> kagiColors.jade
                         LockFeedbackState.JAMMED -> kagiColors.vermilion
@@ -380,9 +396,65 @@ fun PracticeScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-            // 3. Jammed / Status Alert Banner
+            // 3. Quick Vibration Mode Switcher (Immediately switchable while testing dial)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("quick_haptic_mode_strip"),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                HapticHintMode.entries.forEach { mode ->
+                    val selected = progress.hapticHintMode == mode
+                    Surface(
+                        onClick = {
+                            onSelectHintMode(mode)
+                            val prox = hapticEngine.computeProximity(
+                                session.selectedOptionIndex * 90f,
+                                stage.correctOptionIndex * 90f
+                            )
+                            hapticEngine.playOptionNotchVibration(
+                                proximity = prox,
+                                hintMode = mode,
+                                enabled = progress.hapticEnabled
+                            )
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (selected) {
+                            kagiColors.brass.copy(alpha = 0.2f)
+                        } else {
+                            MaterialTheme.colorScheme.surface
+                        },
+                        border = BorderStroke(
+                            width = if (selected) 1.5.dp else 1.dp,
+                            color = if (selected) kagiColors.brass else MaterialTheme.colorScheme.outlineVariant
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("quick_mode_${mode.name}")
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)
+                        ) {
+                            Text(
+                                text = mode.shortLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) kagiColors.brassBright else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // 4. Jammed / Status Alert Banner
             AnimatedVisibility(
                 visible = session.statusBannerMessage != null,
                 enter = fadeIn() + expandVertically(),
@@ -394,7 +466,7 @@ fun PracticeScreen(
                     border = BorderStroke(1.dp, kagiColors.vermilion.copy(alpha = 0.5f)),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = 12.dp)
+                        .padding(bottom = 10.dp)
                         .testTag("status_feedback_banner")
                 ) {
                     Row(
@@ -417,7 +489,7 @@ fun PracticeScreen(
                 }
             }
 
-            // 4. Interactive Rotary Lockpick Dial + Option Slide Track + Frequency Meter
+            // 5. Interactive Rotary Lockpick Dial + Option Slide Track + Frequency Meter
             LockpickDialSection(
                 stageKey = stage.id,
                 options = stage.options,
@@ -425,7 +497,8 @@ fun PracticeScreen(
                 selectedOptionIndex = session.selectedOptionIndex,
                 lockFeedback = session.lockFeedback,
                 hapticEnabled = progress.hapticEnabled,
-                hintMode = progress.resolvedHintMode(),
+                continuousVibrationEnabled = progress.continuousVibrationEnabled,
+                hintMode = progress.hapticHintMode,
                 hapticEngine = hapticEngine,
                 onOptionChanged = onSelectOption,
                 onUnlockPressed = { onUnlockAttempt(stage) }
@@ -433,11 +506,10 @@ fun PracticeScreen(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // 5. Primary Unlock CTA (when idle/jammed) OR Grammar Explanation + Next Stage Card (when unlocked)
+            // 6. Primary Unlock CTA OR Grammar Explanation + Next Stage Card
             if (session.lockFeedback != LockFeedbackState.UNLOCKED) {
                 Button(
                     onClick = { onUnlockAttempt(stage) },
-                    enabled = !session.isSubmitting,
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = kagiColors.brass,
@@ -532,7 +604,6 @@ private fun UnlockSuccessCard(
                 color = MaterialTheme.colorScheme.onSurface
             )
 
-            // Newly unlocked badges banner
             if (session.newlyEarnedBadges.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(12.dp))
                 Surface(

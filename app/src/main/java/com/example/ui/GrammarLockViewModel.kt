@@ -1,6 +1,5 @@
 package com.example.ui
 
-import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.BadgeDefinition
@@ -9,23 +8,19 @@ import com.example.data.GrammarStage
 import com.example.data.HapticHintMode
 import com.example.data.ProgressRepository
 import com.example.data.StageRecord
-import com.example.data.UiState
 import com.example.data.UserProgress
-import com.google.firebase.firestore.FirebaseFirestoreException
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-data class CloudProgressBundle(
-    val progress: UserProgress,
-    val stageRecords: List<StageRecord>
+data class LocalProgressBundle(
+    val progress: UserProgress = UserProgress(),
+    val stageRecords: List<StageRecord> = emptyList()
 )
 
 enum class LockFeedbackState {
@@ -40,25 +35,22 @@ data class PracticeSessionState(
     val attemptsOnCurrentStage: Int = 0,
     val lockFeedback: LockFeedbackState = LockFeedbackState.IDLE,
     val newlyEarnedBadges: List<BadgeDefinition> = emptyList(),
-    val statusBannerMessage: String? = null,
-    val isSubmitting: Boolean = false
+    val statusBannerMessage: String? = null
 )
 
 class GrammarLockViewModel(
-    private val repository: ProgressRepository,
-    private val currentUserId: String
+    private val repository: ProgressRepository
 ) : ViewModel() {
 
     private var hasSyncedInitialStage = false
 
-    val cloudState: StateFlow<UiState<CloudProgressBundle>> = combine(
-        repository.observeUserProgress(currentUserId),
-        repository.observeStageRecords(currentUserId)
+    val progressBundle: StateFlow<LocalProgressBundle> = combine(
+        repository.observeUserProgress(),
+        repository.observeStageRecords()
     ) { progress, records ->
-        if (!hasSyncedInitialStage && progress.userId.isNotBlank()) {
+        if (!hasSyncedInitialStage && (progress.completedStageIds.isNotEmpty() || progress.highestUnlockedStage > 1)) {
             hasSyncedInitialStage = true
-            val startStage = progress.highestUnlockedStage.toInt()
-                .coerceIn(1, GrammarCurriculum.stages.size)
+            val startStage = progress.highestUnlockedStage.coerceIn(1, GrammarCurriculum.stages.size)
             _sessionState.update { current ->
                 if (current.lockFeedback == LockFeedbackState.IDLE && current.attemptsOnCurrentStage == 0) {
                     current.copy(activeStageNumber = startStage, selectedOptionIndex = 0)
@@ -67,19 +59,11 @@ class GrammarLockViewModel(
                 }
             }
         }
-        UiState.Success(CloudProgressBundle(progress, records)) as UiState<CloudProgressBundle>
-    }.catch { error ->
-        val firestoreError = generateSequence(error) { it.cause }
-            .filterIsInstance<FirebaseFirestoreException>()
-            .firstOrNull()
-        if (firestoreError == null && error is CancellationException) throw error
-        val rootError = firestoreError ?: error
-        Log.w(TAG, "Error observing user progress", rootError)
-        emit(UiState.Error(rootError.message ?: "無法載入雲端解鎖進度，請確認網路連線。"))
+        LocalProgressBundle(progress, records)
     }.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-        initialValue = UiState.Loading
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = LocalProgressBundle()
     )
 
     private val _sessionState = MutableStateFlow(PracticeSessionState())
@@ -87,10 +71,7 @@ class GrammarLockViewModel(
 
     init {
         viewModelScope.launch {
-            val result = repository.ensureUserProgressInitialized(currentUserId)
-            result.onFailure { err ->
-                Log.w(TAG, "Initial progress bootstrap warning: ${err.message}")
-            }
+            repository.ensureInitialized()
         }
     }
 
@@ -131,12 +112,12 @@ class GrammarLockViewModel(
 
     fun submitUnlockAttempt(
         stage: GrammarStage,
-        bundle: CloudProgressBundle,
+        bundle: LocalProgressBundle,
         onUnlocked: () -> Unit,
         onJammed: () -> Unit
     ) {
         val current = _sessionState.value
-        if (current.isSubmitting || current.lockFeedback == LockFeedbackState.UNLOCKED) return
+        if (current.lockFeedback == LockFeedbackState.UNLOCKED) return
 
         val attemptCount = current.attemptsOnCurrentStage + 1
         val isCorrect = current.selectedOptionIndex == stage.correctOptionIndex
@@ -147,34 +128,18 @@ class GrammarLockViewModel(
                 it.copy(
                     attemptsOnCurrentStage = attemptCount,
                     lockFeedback = LockFeedbackState.UNLOCKED,
-                    isSubmitting = true,
                     statusBannerMessage = null
                 )
             }
             viewModelScope.launch {
-                val res = repository.recordUnlockSuccess(
-                    userId = currentUserId,
+                val newBadgeIds = repository.recordUnlockSuccess(
                     stage = stage,
                     attemptsForThisRun = attemptCount,
                     existingProgress = bundle.progress,
                     existingRecords = bundle.stageRecords
                 )
-                res.onSuccess { newBadgeIds ->
-                    val newBadges = GrammarCurriculum.badges.filter { it.id in newBadgeIds }
-                    _sessionState.update {
-                        it.copy(
-                            isSubmitting = false,
-                            newlyEarnedBadges = newBadges
-                        )
-                    }
-                }.onFailure { err ->
-                    _sessionState.update {
-                        it.copy(
-                            isSubmitting = false,
-                            statusBannerMessage = "已解鎖本關，但雲端同步發生錯誤：${err.localizedMessage ?: "請稍後重試"}"
-                        )
-                    }
-                }
+                val newBadges = GrammarCurriculum.badges.filter { it.id in newBadgeIds }
+                _sessionState.update { it.copy(newlyEarnedBadges = newBadges) }
             }
         } else {
             onJammed()
@@ -182,14 +147,11 @@ class GrammarLockViewModel(
                 it.copy(
                     attemptsOnCurrentStage = attemptCount,
                     lockFeedback = LockFeedbackState.JAMMED,
-                    statusBannerMessage = "鎖芯卡榫未對齊！再轉動轉盤感受頻率變化並確認句意。"
+                    statusBannerMessage = "鎖芯卡榫未對齊（選錯重震）！再滑動或旋轉轉盤感受震動頻率變化。"
                 )
             }
             viewModelScope.launch {
-                repository.recordWrongAttempt(
-                    userId = currentUserId,
-                    existingProgress = bundle.progress
-                )
+                repository.recordWrongAttempt(bundle.progress)
             }
         }
     }
@@ -213,58 +175,44 @@ class GrammarLockViewModel(
 
     fun updateHapticEnabled(enabled: Boolean, currentProgress: UserProgress) {
         viewModelScope.launch {
-            val res = repository.updateSettings(
-                userId = currentUserId,
-                hapticEnabled = enabled,
-                hapticHintMode = currentProgress.resolvedHintMode(),
-                furiganaEnabled = currentProgress.furiganaEnabled
+            repository.updateSettings(
+                existingProgress = currentProgress,
+                hapticEnabled = enabled
             )
-            res.onFailure { err ->
-                _sessionState.update {
-                    it.copy(statusBannerMessage = "設定儲存失敗：${err.localizedMessage ?: "未知錯誤"}")
-                }
-            }
+        }
+    }
+
+    fun updateContinuousVibrationEnabled(enabled: Boolean, currentProgress: UserProgress) {
+        viewModelScope.launch {
+            repository.updateSettings(
+                existingProgress = currentProgress,
+                continuousVibrationEnabled = enabled
+            )
         }
     }
 
     fun updateHapticHintMode(mode: HapticHintMode, currentProgress: UserProgress) {
         viewModelScope.launch {
-            val res = repository.updateSettings(
-                userId = currentUserId,
-                hapticEnabled = currentProgress.hapticEnabled,
-                hapticHintMode = mode,
-                furiganaEnabled = currentProgress.furiganaEnabled
+            repository.updateSettings(
+                existingProgress = currentProgress,
+                hapticHintMode = mode
             )
-            res.onFailure { err ->
-                _sessionState.update {
-                    it.copy(statusBannerMessage = "模式切換失敗：${err.localizedMessage ?: "未知錯誤"}")
-                }
-            }
         }
     }
 
     fun updateFuriganaEnabled(enabled: Boolean, currentProgress: UserProgress) {
         viewModelScope.launch {
-            val res = repository.updateSettings(
-                userId = currentUserId,
-                hapticEnabled = currentProgress.hapticEnabled,
-                hapticHintMode = currentProgress.resolvedHintMode(),
+            repository.updateSettings(
+                existingProgress = currentProgress,
                 furiganaEnabled = enabled
             )
-            res.onFailure { err ->
-                _sessionState.update {
-                    it.copy(statusBannerMessage = "設定儲存失敗：${err.localizedMessage ?: "未知錯誤"}")
-                }
-            }
         }
     }
 
-    fun clearBanner() {
-        _sessionState.update { it.copy(statusBannerMessage = null) }
-    }
-
-    private companion object {
-        const val TAG = "GrammarLockVM"
-        const val STOP_TIMEOUT_MILLIS = 5000L
+    fun resetProgress(currentProgress: UserProgress) {
+        viewModelScope.launch {
+            repository.resetAllProgress(currentProgress)
+            _sessionState.value = PracticeSessionState(activeStageNumber = 1)
+        }
     }
 }

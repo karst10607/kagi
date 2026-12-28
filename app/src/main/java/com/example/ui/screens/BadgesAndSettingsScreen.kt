@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -20,17 +21,20 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.OfflinePin
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material.icons.filled.WorkspacePremium
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -39,12 +43,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -57,25 +64,51 @@ import com.example.R
 import com.example.data.BadgeDefinition
 import com.example.data.GrammarCurriculum
 import com.example.data.HapticHintMode
-import com.example.ui.CloudProgressBundle
+import com.example.haptics.HapticTestSample
+import com.example.haptics.LockHapticEngine
+import com.example.ui.LocalProgressBundle
 import com.example.ui.theme.LocalKagiColors
 
 @Composable
 fun BadgesAndSettingsScreen(
-    bundle: CloudProgressBundle,
-    userDisplayName: String,
-    userEmail: String,
+    bundle: LocalProgressBundle,
+    hapticEngine: LockHapticEngine,
     onToggleHaptic: (Boolean) -> Unit,
+    onToggleContinuousVibration: (Boolean) -> Unit,
     onSelectHintMode: (HapticHintMode) -> Unit,
     onToggleFurigana: (Boolean) -> Unit,
-    onSignOut: () -> Unit,
+    onResetProgress: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val kagiColors = LocalKagiColors.current
     val progress = bundle.progress
     val unlockedSet = progress.unlockedBadgeIds.toSet()
     val badges = GrammarCurriculum.badges
-    val currentHintMode = progress.resolvedHintMode()
+    val currentHintMode = progress.hapticHintMode
+    var showResetDialog by remember { mutableStateOf(false) }
+
+    if (showResetDialog) {
+        AlertDialog(
+            onDismissRequest = { showResetDialog = false },
+            title = { Text("重置本機解鎖進度？") },
+            text = { Text("這將會清除目前的關卡解鎖紀錄、連擊數與成就徽章，從第 1 關重新開始。") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showResetDialog = false
+                        onResetProgress()
+                    }
+                ) {
+                    Text("確認重置", color = kagiColors.vermilion)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetDialog = false }) {
+                    Text("取消")
+                }
+            }
+        )
+    }
 
     Box(
         modifier = modifier
@@ -90,7 +123,111 @@ fun BadgesAndSettingsScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // 1. Achievement Badges Hero Banner
+            // 1. Interactive Vibration Frequency & Pattern Test Lab
+            item(key = "haptic_lab_card") {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.2.dp, kagiColors.brass.copy(alpha = 0.55f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("haptic_test_lab_card")
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Filled.Vibration,
+                                    contentDescription = null,
+                                    tint = kagiColors.brassBright,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "震動頻率與對錯手感試震台",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(4.dp))
+
+                        Text(
+                            text = "點擊下方按鈕即可在實體手機上直接感受不同距離暗示與對錯震動波形：",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        val sampleRows = HapticTestSample.entries.chunked(3)
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            sampleRows.forEach { rowSamples ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    rowSamples.forEach { sample ->
+                                        val accent = when (sample) {
+                                            HapticTestSample.SWEET_SPOT,
+                                            HapticTestSample.UNLOCK -> kagiColors.jade
+                                            HapticTestSample.JAM -> kagiColors.vermilion
+                                            HapticTestSample.WARM,
+                                            HapticTestSample.PULSE_SWEET -> kagiColors.brassBright
+                                            HapticTestSample.COLD -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                        Surface(
+                                            onClick = { hapticEngine.playTestSample(sample) },
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = accent.copy(alpha = 0.13f),
+                                            border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .heightIn(min = 64.dp)
+                                                .testTag("haptic_sample_${sample.name}")
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.Center
+                                            ) {
+                                                Text(
+                                                    text = sample.hzTag,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = accent,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                                Spacer(modifier = Modifier.height(2.dp))
+                                                Text(
+                                                    text = sample.title,
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = sample.subtitle,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 2. Achievement Badges Hero Banner
             item(key = "badges_hero") {
                 Surface(
                     shape = RoundedCornerShape(22.dp),
@@ -169,7 +306,7 @@ fun BadgesAndSettingsScreen(
                 }
             }
 
-            // 2. Two-Column Badge Grid Rows
+            // 3. Two-Column Badge Grid Rows
             val badgePairs = badges.chunked(2)
             items(count = badgePairs.size, key = { "badge_row_$it" }) { rowIdx ->
                 val pair = badgePairs[rowIdx]
@@ -190,7 +327,7 @@ fun BadgesAndSettingsScreen(
                 }
             }
 
-            // 3. Tactile Vibration & Display Preferences Card
+            // 4. Tactile Vibration & Display Preferences Card
             item(key = "settings_card") {
                 Surface(
                     shape = RoundedCornerShape(20.dp),
@@ -208,7 +345,6 @@ fun BadgesAndSettingsScreen(
                         )
                         Spacer(modifier = Modifier.height(12.dp))
 
-                        // Haptic Toggle
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -242,9 +378,42 @@ fun BadgesAndSettingsScreen(
                             color = MaterialTheme.colorScheme.outlineVariant
                         )
 
-                        // Haptic Mode Selector
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "持續性震動（連續頻率共振）",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "未解鎖前持續循環震動，隨轉盤接近正解即時拉高頻率，解鎖或離開畫面自動停止",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = progress.continuousVibrationEnabled,
+                                enabled = progress.hapticEnabled,
+                                onCheckedChange = onToggleContinuousVibration,
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                    checkedTrackColor = kagiColors.jade
+                                ),
+                                modifier = Modifier.testTag("continuous_vibration_switch")
+                            )
+                        }
+
+                        HorizontalDivider(
+                            modifier = Modifier.padding(vertical = 12.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant
+                        )
+
                         Text(
-                            text = "震動頻率模式",
+                            text = "震動暗示模式",
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -313,7 +482,6 @@ fun BadgesAndSettingsScreen(
                             color = MaterialTheme.colorScheme.outlineVariant
                         )
 
-                        // Furigana Toggle
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -345,8 +513,8 @@ fun BadgesAndSettingsScreen(
                 }
             }
 
-            // 4. Google Account & Sign-Out Card
-            item(key = "account_card") {
+            // 5. Offline Local Storage Status & Reset Progress Card
+            item(key = "offline_storage_card") {
                 Surface(
                     shape = RoundedCornerShape(20.dp),
                     color = MaterialTheme.colorScheme.surface,
@@ -360,44 +528,50 @@ fun BadgesAndSettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = userDisplayName.ifBlank { "Google 鎖匠帳號" },
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.OfflinePin,
+                                contentDescription = null,
+                                tint = kagiColors.jade,
+                                modifier = Modifier.size(24.dp)
                             )
-                            if (userEmail.isNotBlank()) {
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column {
                                 Text(
-                                    text = userEmail,
+                                    text = "純離線本機儲存中",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "免登入、免網路，進度與徽章安全存於此裝置",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
 
-                        Spacer(modifier = Modifier.width(12.dp))
+                        Spacer(modifier = Modifier.width(10.dp))
 
                         OutlinedButton(
-                            onClick = onSignOut,
+                            onClick = { showResetDialog = true },
                             shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(1.dp, kagiColors.vermilion.copy(alpha = 0.6f)),
                             modifier = Modifier
                                 .height(48.dp)
-                                .testTag("sign_out_button")
+                                .testTag("reset_progress_button")
                         ) {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Logout,
+                                imageVector = Icons.Filled.RestartAlt,
                                 contentDescription = null,
                                 tint = kagiColors.vermilion,
                                 modifier = Modifier.size(18.dp)
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = stringResource(R.string.sign_out_action),
+                                text = "重置",
                                 color = kagiColors.vermilion
                             )
                         }
