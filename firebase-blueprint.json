@@ -1,8 +1,121 @@
 {
   "entities": {
+    "CurriculumMeta": {
+      "title": "CurriculumMeta",
+      "description": "Public read-only catalog metadata published by external pipeline for incremental offline curriculum pack synchronization.",
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "integer",
+          "description": "Monotonically increasing catalog version used for delta sync checks."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp when the catalog metadata was last updated."
+        },
+        "packs": {
+          "type": "array",
+          "description": "Summary entries of all available curriculum packs.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "packId": { "type": "string" },
+              "title": { "type": "string" },
+              "jlptLevels": {
+                "type": "array",
+                "items": { "type": "string", "enum": ["N5", "N4", "N3", "N2", "N1"] }
+              },
+              "questionCount": { "type": "integer" },
+              "updatedAt": { "type": "string", "format": "date-time" }
+            },
+            "required": ["packId", "title", "jlptLevels", "questionCount", "updatedAt"]
+          }
+        }
+      },
+      "required": ["version", "updatedAt", "packs"]
+    },
+    "CurriculumPack": {
+      "title": "CurriculumPack",
+      "description": "Public read-only daily news or thematic JLPT N5-N1 grammar & vocabulary pack (10-30 stages per pack).",
+      "type": "object",
+      "properties": {
+        "packId": {
+          "type": "string",
+          "description": "Unique identifier matching the document ID."
+        },
+        "title": {
+          "type": "string",
+          "description": "Display title of the curriculum pack."
+        },
+        "version": {
+          "type": "integer",
+          "description": "Pack schema or content revision number."
+        },
+        "sourceName": {
+          "type": "string",
+          "description": "News source or publisher label (e.g. NHK News Easy)."
+        },
+        "publishedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Publication timestamp of the pack."
+        },
+        "stages": {
+          "type": "array",
+          "description": "List of GrammarStage items in this pack.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "stageNumber": { "type": "integer" },
+              "jlptLevel": { "type": "string", "enum": ["N5", "N4", "N3", "N2", "N1"] },
+              "questionType": { "type": "string", "enum": ["GRAMMAR", "VOCAB"] },
+              "category": { "type": "string" },
+              "grammarPoint": { "type": "string" },
+              "sentenceBefore": { "type": "string" },
+              "sentenceAfter": { "type": "string" },
+              "furiganaHint": { "type": "string" },
+              "translationZh": { "type": "string" },
+              "options": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": { "type": "string" },
+                    "text": { "type": "string" },
+                    "reading": { "type": "string" }
+                  },
+                  "required": ["id", "text", "reading"]
+                }
+              },
+              "correctOptionIndex": { "type": "integer" },
+              "explanationZh": { "type": "string" },
+              "packId": { "type": "string" },
+              "sourceTitle": { "type": "string" },
+              "sourceUrl": { "type": "string" }
+            },
+            "required": [
+              "id",
+              "stageNumber",
+              "jlptLevel",
+              "category",
+              "grammarPoint",
+              "sentenceBefore",
+              "sentenceAfter",
+              "translationZh",
+              "options",
+              "correctOptionIndex",
+              "explanationZh"
+            ]
+          }
+        }
+      },
+      "required": ["packId", "title", "version", "sourceName", "publishedAt", "stages"]
+    },
     "UserProgress": {
       "title": "UserProgress",
-      "description": "Tracks a user's Japanese grammar stage unlock progression, streak statistics, achievement badges, and tactile dial preferences.",
+      "description": "Tracks a user's built-in linear unlock progression, global streak & unlock statistics across all packs, achievement badges, and tactile dial preferences.",
       "type": "object",
       "properties": {
         "userId": {
@@ -11,11 +124,11 @@
         },
         "highestUnlockedStage": {
           "type": "integer",
-          "description": "1-based index of the highest stage currently unlocked by the user (1 to 100)."
+          "description": "1-based index of the highest built-in core stage currently unlocked by the user (1 to 100)."
         },
         "completedStageIds": {
           "type": "array",
-          "description": "Bounded list of completed stage IDs (max 100)."
+          "description": "Bounded list of completed built-in core stage IDs only (max 100); cloud pack completions live in stageRecords subcollection."
         },
         "unlockedBadgeIds": {
           "type": "array",
@@ -23,32 +136,36 @@
         },
         "currentStreak": {
           "type": "integer",
-          "description": "Current consecutive first-try unlock streak."
+          "description": "Current consecutive first-try unlock streak across all stages."
         },
         "bestStreak": {
           "type": "integer",
-          "description": "Highest consecutive unlock streak achieved."
+          "description": "Highest consecutive unlock streak achieved across all stages."
         },
         "totalUnlocks": {
           "type": "integer",
-          "description": "Total successful grammar lock unlocks."
+          "description": "Total successful lock unlocks across built-in and cloud packs."
         },
         "totalAttempts": {
           "type": "integer",
-          "description": "Total unlock verification attempts."
+          "description": "Total unlock verification attempts across built-in and cloud packs."
         },
         "hapticEnabled": {
           "type": "boolean",
           "description": "Whether haptic vibration feedback is active."
         },
+        "continuousVibrationEnabled": {
+          "type": "boolean",
+          "description": "Whether continuous looping resonance vibration is active while turning the dial."
+        },
         "hapticHintMode": {
           "type": "string",
-          "enum": ["FREQUENCY_GUIDE", "EXAM_CHALLENGE"],
-          "description": "Vibration behavior: FREQUENCY_GUIDE varies vibration frequency by lock alignment; EXAM_CHALLENGE uses uniform notch ticks."
+          "enum": ["FREQUENCY_GUIDE", "PULSE_PATTERN", "EXAM_CHALLENGE"],
+          "description": "Vibration behavior: FREQUENCY_GUIDE varies frequency; PULSE_PATTERN uses 1/2/3 pulse codes; EXAM_CHALLENGE uses uniform notch ticks."
         },
         "furiganaEnabled": {
           "type": "boolean",
-          "description": "Whether kanji readings (furigana) are displayed above sentences."
+          "description": "Whether kanji readings (furigana) are displayed beneath sentences."
         },
         "createdAt": {
           "type": "string",
@@ -71,6 +188,7 @@
         "totalUnlocks",
         "totalAttempts",
         "hapticEnabled",
+        "continuousVibrationEnabled",
         "hapticHintMode",
         "furiganaEnabled",
         "createdAt",
@@ -79,16 +197,16 @@
     },
     "StageRecord": {
       "title": "StageRecord",
-      "description": "Per-stage completion record tracking attempts and first-try mastery for a grammar sentence lock.",
+      "description": "Per-stage completion record tracking attempts and first-try mastery for both built-in and cloud news grammar/vocab locks (unlimited count).",
       "type": "object",
       "properties": {
         "stageNumber": {
           "type": "integer",
-          "description": "1-based stage number (1 to 100)."
+          "description": "1-based stage number (1 to 1000000)."
         },
         "grammarPoint": {
           "type": "string",
-          "description": "Grammar pattern label unlocked in this stage."
+          "description": "Grammar pattern or vocabulary label unlocked in this stage."
         },
         "attempts": {
           "type": "integer",
@@ -120,13 +238,21 @@
     }
   },
   "firestore": {
+    "/curriculumMeta/{metaId}": {
+      "schema": { "$ref": "#/entities/CurriculumMeta" },
+      "description": "Public read-only catalog metadata (e.g. /curriculumMeta/current) updated by external pipeline."
+    },
+    "/curriculumPacks/{packId}": {
+      "schema": { "$ref": "#/entities/CurriculumPack" },
+      "description": "Public read-only JLPT N5-N1 grammar & vocabulary question packs updated by external pipeline."
+    },
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProgress" },
       "description": "Per-user unlock progression, earned achievement badges, and dial preferences."
     },
     "/users/{userId}/stageRecords/{stageId}": {
       "schema": { "$ref": "#/entities/StageRecord" },
-      "description": "Per-stage grammar mastery records owned by the user."
+      "description": "Per-stage grammar & vocabulary mastery records owned by the user (supports unlimited cloud pack stages)."
     }
   }
 }

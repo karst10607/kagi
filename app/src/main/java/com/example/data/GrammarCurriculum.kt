@@ -3,7 +3,24 @@ package com.example.data
 enum class JlptLevel(val label: String, val subtitle: String) {
     N5("N5", "基礎助詞與句型"),
     N4("N4", "動詞活用與接續"),
-    N3("N3", "條件句與進階表現")
+    N3("N3", "條件句與進階表現"),
+    N2("N2", "書面語氣與複合句型"),
+    N1("N1", "高階新聞與精微語感");
+
+    companion object {
+        fun fromRaw(raw: String?): JlptLevel =
+            entries.firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) } ?: N3
+    }
+}
+
+enum class QuestionType(val label: String) {
+    GRAMMAR("語法"),
+    VOCAB("詞彙");
+
+    companion object {
+        fun fromRaw(raw: String?): QuestionType =
+            entries.firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) } ?: GRAMMAR
+    }
 }
 
 data class GrammarOption(
@@ -24,7 +41,26 @@ data class GrammarStage(
     val translationZh: String,
     val options: List<GrammarOption>,
     val correctOptionIndex: Int,
-    val explanationZh: String
+    val explanationZh: String,
+    val questionType: QuestionType = QuestionType.GRAMMAR,
+    val packId: String = GrammarCurriculum.BUILTIN_PACK_ID,
+    val sourceTitle: String = "",
+    val sourceUrl: String = ""
+) {
+    val isBuiltinCore: Boolean
+        get() = packId == GrammarCurriculum.BUILTIN_PACK_ID
+}
+
+data class CurriculumPack(
+    val packId: String,
+    val title: String,
+    val version: Int = 1,
+    val sourceName: String = "",
+    val jlptLevels: List<JlptLevel> = emptyList(),
+    val questionCount: Int = 0,
+    val publishedAtMillis: Long = 0L,
+    val updatedAtMillis: Long = 0L,
+    val isBuiltin: Boolean = false
 )
 
 data class BadgeDefinition(
@@ -36,6 +72,9 @@ data class BadgeDefinition(
 )
 
 object GrammarCurriculum {
+
+    const val BUILTIN_PACK_ID = "builtin_core"
+    const val BUILTIN_PACK_TITLE = "內建基礎關卡"
 
     val stages: List<GrammarStage> = listOf(
         // ==================== N5 (Stages 1 - 5) ====================
@@ -389,16 +428,29 @@ object GrammarCurriculum {
         )
     )
 
+    val builtinStageIds: Set<String> = stages.map { it.id }.toSet()
+
+    val builtinPack: CurriculumPack = CurriculumPack(
+        packId = BUILTIN_PACK_ID,
+        title = BUILTIN_PACK_TITLE,
+        version = 1,
+        sourceName = "內建精選題庫",
+        jlptLevels = listOf(JlptLevel.N5, JlptLevel.N4, JlptLevel.N3),
+        questionCount = stages.size,
+        isBuiltin = true
+    )
+
     fun stageByNumber(number: Int): GrammarStage =
         stages.firstOrNull { it.stageNumber == number } ?: stages.first()
 
     fun evaluateUnlockedBadges(
         completedStageIds: Set<String>,
         bestStreak: Int,
-        perfectStageCount: Int
+        perfectStageCount: Int,
+        totalClearedCount: Int = completedStageIds.size
     ): List<String> {
         val earned = linkedSetOf<String>()
-        if (completedStageIds.isNotEmpty()) earned.add("first_unlock")
+        if (completedStageIds.isNotEmpty() || totalClearedCount > 0) earned.add("first_unlock")
         if (bestStreak >= 3) earned.add("streak_3")
         if (bestStreak >= 5) earned.add("streak_5")
 

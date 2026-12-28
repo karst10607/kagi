@@ -31,9 +31,12 @@ import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -42,18 +45,29 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.R
+import com.example.auth.attemptSilentGoogleSignIn
+import com.example.auth.launchInteractiveGoogleSignIn
+import com.example.auth.signOutGoogleCloud
+import com.example.data.CloudUserInfo
+import com.example.data.CurriculumPack
+import com.example.data.CurriculumSyncRepository
+import com.example.data.GrammarStage
 import com.example.data.ProgressRepository
 import com.example.haptics.LockHapticEngine
 import com.example.ui.screens.BadgesAndSettingsScreen
 import com.example.ui.screens.PracticeScreen
 import com.example.ui.screens.StagesScreen
 import com.example.ui.theme.LocalKagiColors
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
 
 private enum class AppTab(
     val labelRes: Int,
@@ -70,6 +84,8 @@ private enum class AppTab(
 fun AppContent() {
     val context = LocalContext.current
     val hapticEngine = remember(context) { LockHapticEngine(context) }
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val coroutineScope = rememberCoroutineScope()
     val kagiColors = LocalKagiColors.current
 
     val viewModel: GrammarLockViewModel = viewModel(
@@ -78,17 +94,98 @@ fun AppContent() {
                 val app = checkNotNull(this[APPLICATION_KEY]) {
                     "APPLICATION_KEY missing from CreationExtras"
                 }
-                GrammarLockViewModel(repository = ProgressRepository(app))
+                GrammarLockViewModel(
+                    progressRepository = ProgressRepository(app),
+                    curriculumRepository = CurriculumSyncRepository(app)
+                )
             }
         }
     )
 
+    var cloudUser by remember { mutableStateOf<CloudUserInfo?>(readCurrentCloudUser()) }
+    var cloudAuthMessage by remember { mutableStateOf<String?>(null) }
+    var isCloudAuthBusy by remember { mutableStateOf(false) }
+
+    // Non-blocking auth state observer (offline-first: never blocks startup or gameplay)
+    DisposableEffect(Unit) {
+        val firebaseAuth = try {
+            Firebase.auth
+        } catch (_: Exception) {
+            null
+        }
+        val listener = FirebaseAuth.AuthStateListener { auth ->
+            val user = auth.currentUser
+            cloudUser = user?.let {
+                CloudUserInfo(uid = it.uid, displayName = it.displayName, email = it.email)
+            }
+            if (user != null) {
+                viewModel.syncCloudProgressNow()
+            }
+        }
+        firebaseAuth?.addAuthStateListener(listener)
+        onDispose {
+            firebaseAuth?.removeAuthStateListener(listener)
+        }
+    }
+
+    // Best-effort silent reconnect if previously authorized with Google (zero UI disruption)
+    LaunchedEffect(Unit) {
+        attemptSilentGoogleSignIn(
+            context = context,
+            credentialManager = credentialManager,
+            scope = coroutineScope,
+            onAuthSuccess = {
+                cloudUser = readCurrentCloudUser()
+                viewModel.syncCloudProgressNow()
+            },
+            onUnauthenticated = { /* Remain smoothly in offline/local mode */ }
+        )
+    }
+
     val bundle by viewModel.progressBundle.collectAsStateWithLifecycle()
     val session by viewModel.sessionState.collectAsStateWithLifecycle()
+    val allPacks by viewModel.allPacks.collectAsStateWithLifecycle()
+    val allStages by viewModel.allStages.collectAsStateWithLifecycle()
+    val syncUiState by viewModel.syncUiState.collectAsStateWithLifecycle()
     var currentTab by rememberSaveable { mutableStateOf(AppTab.PRACTICE) }
 
     BackHandler(enabled = currentTab != AppTab.PRACTICE) {
         currentTab = AppTab.PRACTICE
+    }
+
+    val onSignInCloud = {
+        isCloudAuthBusy = true
+        cloudAuthMessage = null
+        launchInteractiveGoogleSignIn(
+            context = context,
+            credentialManager = credentialManager,
+            scope = coroutineScope,
+            onAuthSuccess = {
+                isCloudAuthBusy = false
+                cloudUser = readCurrentCloudUser()
+                viewModel.syncCloudProgressNow { msg -> cloudAuthMessage = msg }
+            },
+            onAuthError = { err ->
+                isCloudAuthBusy = false
+                cloudAuthMessage = err
+            },
+            onAuthCancelled = {
+                isCloudAuthBusy = false
+            }
+        )
+    }
+
+    val onSignOutCloud = {
+        isCloudAuthBusy = true
+        signOutGoogleCloud(
+            credentialManager = credentialManager,
+            scope = coroutineScope,
+            onSignOutComplete = {
+                isCloudAuthBusy = false
+                cloudUser = null
+                cloudAuthMessage = "已登出雲端帳號，本機進度與離線題庫皆保留。"
+            }
+        )
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -134,10 +231,21 @@ fun AppContent() {
                     ShellTabContent(
                         bundle = bundle,
                         session = session,
+                        allPacks = allPacks,
+                        allStages = allStages,
+                        syncUiState = syncUiState,
+                        cloudUser = cloudUser,
+                        isCloudAuthBusy = isCloudAuthBusy,
+                        cloudAuthMessage = cloudAuthMessage,
                         currentTab = currentTab,
                         hapticEngine = hapticEngine,
                         viewModel = viewModel,
-                        onSwitchTab = { currentTab = it }
+                        onSwitchTab = { currentTab = it },
+                        onSignInCloud = onSignInCloud,
+                        onSignOutCloud = onSignOutCloud,
+                        onSyncCloudProgress = {
+                            viewModel.syncCloudProgressNow { msg -> cloudAuthMessage = msg }
+                        }
                     )
                 }
             }
@@ -177,10 +285,21 @@ fun AppContent() {
                 ShellTabContent(
                     bundle = bundle,
                     session = session,
+                    allPacks = allPacks,
+                    allStages = allStages,
+                    syncUiState = syncUiState,
+                    cloudUser = cloudUser,
+                    isCloudAuthBusy = isCloudAuthBusy,
+                    cloudAuthMessage = cloudAuthMessage,
                     currentTab = currentTab,
                     hapticEngine = hapticEngine,
                     viewModel = viewModel,
                     onSwitchTab = { currentTab = it },
+                    onSignInCloud = onSignInCloud,
+                    onSignOutCloud = onSignOutCloud,
+                    onSyncCloudProgress = {
+                        viewModel.syncCloudProgressNow { msg -> cloudAuthMessage = msg }
+                    },
                     modifier = Modifier.padding(innerPadding)
                 )
             }
@@ -188,14 +307,31 @@ fun AppContent() {
     }
 }
 
+private fun readCurrentCloudUser(): CloudUserInfo? = try {
+    Firebase.auth.currentUser?.let {
+        CloudUserInfo(uid = it.uid, displayName = it.displayName, email = it.email)
+    }
+} catch (_: Exception) {
+    null
+}
+
 @Composable
 private fun ShellTabContent(
     bundle: LocalProgressBundle,
     session: PracticeSessionState,
+    allPacks: List<CurriculumPack>,
+    allStages: List<GrammarStage>,
+    syncUiState: CurriculumSyncUiState,
+    cloudUser: CloudUserInfo?,
+    isCloudAuthBusy: Boolean,
+    cloudAuthMessage: String?,
     currentTab: AppTab,
     hapticEngine: LockHapticEngine,
     viewModel: GrammarLockViewModel,
     onSwitchTab: (AppTab) -> Unit,
+    onSignInCloud: () -> Unit,
+    onSignOutCloud: () -> Unit,
+    onSyncCloudProgress: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val progress = bundle.progress
@@ -206,8 +342,10 @@ private fun ShellTabContent(
             PracticeScreen(
                 bundle = bundle,
                 session = session,
+                allPacks = allPacks,
+                allStages = allStages,
                 hapticEngine = hapticEngine,
-                onSelectOption = { viewModel.selectOptionIndex(it) },
+                onSelectOption = { idx, count -> viewModel.selectOptionIndex(idx, count) },
                 onUnlockAttempt = { stage ->
                     viewModel.submitUnlockAttempt(
                         stage = stage,
@@ -216,11 +354,11 @@ private fun ShellTabContent(
                         onJammed = { hapticEngine.playLockJam(progress.hapticEnabled) }
                     )
                 },
-                onNavigateStage = { targetStage ->
-                    viewModel.openStage(targetStage, highestUnlocked)
+                onNavigateRelative = { currentStage, delta ->
+                    viewModel.navigateRelativeInPack(currentStage, delta, allStages, highestUnlocked)
                 },
-                onNextStage = {
-                    viewModel.advanceToNextStage(highestUnlocked)
+                onNextStage = { currentStage ->
+                    viewModel.advanceToNextStage(currentStage, allStages, highestUnlocked)
                 },
                 onReplayStage = {
                     viewModel.replayCurrentStage()
@@ -246,9 +384,13 @@ private fun ShellTabContent(
         AppTab.STAGES -> {
             StagesScreen(
                 bundle = bundle,
-                activeStageNumber = session.activeStageNumber,
-                onSelectStage = { stageNum ->
-                    viewModel.openStage(stageNum, highestUnlocked)
+                allPacks = allPacks,
+                allStages = allStages,
+                activeStageId = session.activeStageId,
+                isSyncing = syncUiState.isSyncing,
+                onCheckUpdates = { viewModel.checkCurriculumUpdates(forceRefresh = true) },
+                onSelectStage = { stage ->
+                    viewModel.openStage(stage, highestUnlocked)
                     onSwitchTab(AppTab.PRACTICE)
                 },
                 modifier = modifier
@@ -258,6 +400,12 @@ private fun ShellTabContent(
         AppTab.BADGES -> {
             BadgesAndSettingsScreen(
                 bundle = bundle,
+                allPacks = allPacks,
+                totalStagesCount = allStages.size,
+                syncUiState = syncUiState,
+                cloudUser = cloudUser,
+                isCloudAuthBusy = isCloudAuthBusy,
+                cloudAuthMessage = cloudAuthMessage,
                 hapticEngine = hapticEngine,
                 onToggleHaptic = { enabled ->
                     viewModel.updateHapticEnabled(enabled, progress)
@@ -271,6 +419,12 @@ private fun ShellTabContent(
                 onToggleFurigana = { enabled ->
                     viewModel.updateFuriganaEnabled(enabled, progress)
                 },
+                onCheckCurriculumUpdates = {
+                    viewModel.checkCurriculumUpdates(forceRefresh = true)
+                },
+                onSignInCloud = onSignInCloud,
+                onSignOutCloud = onSignOutCloud,
+                onSyncCloudProgress = onSyncCloudProgress,
                 onResetProgress = {
                     viewModel.resetProgress(progress)
                 },

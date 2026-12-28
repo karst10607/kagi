@@ -3,6 +3,9 @@ package com.example.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.BadgeDefinition
+import com.example.data.CurriculumPack
+import com.example.data.CurriculumSyncRepository
+import com.example.data.CurriculumSyncResult
 import com.example.data.GrammarCurriculum
 import com.example.data.GrammarStage
 import com.example.data.HapticHintMode
@@ -30,7 +33,7 @@ enum class LockFeedbackState {
 }
 
 data class PracticeSessionState(
-    val activeStageNumber: Int = 1,
+    val activeStageId: String = GrammarCurriculum.stages.first().id,
     val selectedOptionIndex: Int = 0,
     val attemptsOnCurrentStage: Int = 0,
     val lockFeedback: LockFeedbackState = LockFeedbackState.IDLE,
@@ -38,22 +41,33 @@ data class PracticeSessionState(
     val statusBannerMessage: String? = null
 )
 
+data class CurriculumSyncUiState(
+    val isSyncing: Boolean = false,
+    val syncedVersion: Int = 0,
+    val lastSyncedAtMillis: Long = 0L,
+    val lastCheckedAtMillis: Long = 0L,
+    val statusMessage: String? = null
+)
+
 class GrammarLockViewModel(
-    private val repository: ProgressRepository
+    private val progressRepository: ProgressRepository,
+    private val curriculumRepository: CurriculumSyncRepository
 ) : ViewModel() {
 
     private var hasSyncedInitialStage = false
 
     val progressBundle: StateFlow<LocalProgressBundle> = combine(
-        repository.observeUserProgress(),
-        repository.observeStageRecords()
+        progressRepository.observeUserProgress(),
+        progressRepository.observeStageRecords()
     ) { progress, records ->
         if (!hasSyncedInitialStage && (progress.completedStageIds.isNotEmpty() || progress.highestUnlockedStage > 1)) {
             hasSyncedInitialStage = true
-            val startStage = progress.highestUnlockedStage.coerceIn(1, GrammarCurriculum.stages.size)
+            val startStage = GrammarCurriculum.stageByNumber(
+                progress.highestUnlockedStage.coerceIn(1, GrammarCurriculum.stages.size)
+            )
             _sessionState.update { current ->
                 if (current.lockFeedback == LockFeedbackState.IDLE && current.attemptsOnCurrentStage == 0) {
-                    current.copy(activeStageNumber = startStage, selectedOptionIndex = 0)
+                    current.copy(activeStageId = startStage.id, selectedOptionIndex = 0)
                 } else {
                     current
                 }
@@ -66,17 +80,54 @@ class GrammarLockViewModel(
         initialValue = LocalProgressBundle()
     )
 
+    val allPacks: StateFlow<List<CurriculumPack>> = curriculumRepository.observeAllPacks()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = listOf(GrammarCurriculum.builtinPack)
+        )
+
+    val allStages: StateFlow<List<GrammarStage>> = curriculumRepository.observeAllStages()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = GrammarCurriculum.stages
+        )
+
+    private val _syncStatusOverlay = MutableStateFlow<Pair<Boolean, String?>>(false to null)
+
+    val syncUiState: StateFlow<CurriculumSyncUiState> = combine(
+        curriculumRepository.observeSyncMeta(),
+        _syncStatusOverlay
+    ) { meta, (isSyncing, statusMessage) ->
+        CurriculumSyncUiState(
+            isSyncing = isSyncing,
+            syncedVersion = meta.syncedVersion,
+            lastSyncedAtMillis = meta.lastSyncedAtMillis,
+            lastCheckedAtMillis = meta.lastCheckedAtMillis,
+            statusMessage = statusMessage
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = CurriculumSyncUiState()
+    )
+
     private val _sessionState = MutableStateFlow(PracticeSessionState())
     val sessionState: StateFlow<PracticeSessionState> = _sessionState.asStateFlow()
 
     init {
         viewModelScope.launch {
-            repository.ensureInitialized()
+            progressRepository.ensureInitialized()
+            // Background offline-safe curriculum check & cloud progress sync
+            checkCurriculumUpdates(forceRefresh = false)
+            progressRepository.syncWithCloudIfSignedIn()
         }
     }
 
-    fun selectOptionIndex(index: Int) {
-        val clamped = index.coerceIn(0, 3)
+    fun selectOptionIndex(index: Int, optionCount: Int = 4) {
+        val maxIdx = (optionCount - 1).coerceAtLeast(0)
+        val clamped = index.coerceIn(0, maxIdx)
         _sessionState.update { current ->
             if (current.lockFeedback == LockFeedbackState.UNLOCKED) {
                 current
@@ -94,20 +145,32 @@ class GrammarLockViewModel(
         }
     }
 
-    fun openStage(stageNumber: Int, highestUnlockedStage: Int) {
-        val clamped = stageNumber.coerceIn(1, GrammarCurriculum.stages.size)
-        if (clamped > highestUnlockedStage) {
+    fun openStage(stage: GrammarStage, highestUnlockedStage: Int) {
+        if (stage.isBuiltinCore && stage.stageNumber > highestUnlockedStage) {
             _sessionState.update {
-                it.copy(statusBannerMessage = "請先解鎖第 $highestUnlockedStage 關，才能開啟後續語法鎖。")
+                it.copy(statusBannerMessage = "請先解鎖內建第 $highestUnlockedStage 關，才能開啟後續基礎語法鎖。")
             }
             return
         }
         _sessionState.value = PracticeSessionState(
-            activeStageNumber = clamped,
+            activeStageId = stage.id,
             selectedOptionIndex = 0,
             attemptsOnCurrentStage = 0,
             lockFeedback = LockFeedbackState.IDLE
         )
+    }
+
+    fun navigateRelativeInPack(
+        currentStage: GrammarStage,
+        delta: Int,
+        stages: List<GrammarStage>,
+        highestUnlockedStage: Int
+    ) {
+        val packStages = stages.filter { it.packId == currentStage.packId }
+        val currentIdx = packStages.indexOfFirst { it.id == currentStage.id }
+        if (currentIdx == -1) return
+        val targetStage = packStages.getOrNull(currentIdx + delta) ?: return
+        openStage(targetStage, highestUnlockedStage)
     }
 
     fun submitUnlockAttempt(
@@ -132,7 +195,7 @@ class GrammarLockViewModel(
                 )
             }
             viewModelScope.launch {
-                val newBadgeIds = repository.recordUnlockSuccess(
+                val newBadgeIds = progressRepository.recordUnlockSuccess(
                     stage = stage,
                     attemptsForThisRun = attemptCount,
                     existingProgress = bundle.progress,
@@ -151,31 +214,78 @@ class GrammarLockViewModel(
                 )
             }
             viewModelScope.launch {
-                repository.recordWrongAttempt(bundle.progress)
+                progressRepository.recordWrongAttempt(bundle.progress)
             }
         }
     }
 
-    fun advanceToNextStage(highestUnlockedStage: Int) {
-        val currentStage = _sessionState.value.activeStageNumber
-        val next = (currentStage + 1).coerceAtMost(GrammarCurriculum.stages.size)
-        val allowedMax = maxOf(highestUnlockedStage, next)
-        openStage(next, allowedMax)
+    fun advanceToNextStage(
+        currentStage: GrammarStage,
+        stages: List<GrammarStage>,
+        highestUnlockedStage: Int
+    ) {
+        val packStages = stages.filter { it.packId == currentStage.packId }
+        val currentIdx = packStages.indexOfFirst { it.id == currentStage.id }
+        if (currentIdx == -1) return
+        val nextStage = packStages.getOrNull(currentIdx + 1) ?: return
+        val allowedMax = if (currentStage.isBuiltinCore) {
+            maxOf(highestUnlockedStage, nextStage.stageNumber)
+        } else {
+            highestUnlockedStage
+        }
+        openStage(nextStage, allowedMax)
     }
 
     fun replayCurrentStage() {
-        val stageNum = _sessionState.value.activeStageNumber
+        val stageId = _sessionState.value.activeStageId
         _sessionState.value = PracticeSessionState(
-            activeStageNumber = stageNum,
+            activeStageId = stageId,
             selectedOptionIndex = 0,
             attemptsOnCurrentStage = 0,
             lockFeedback = LockFeedbackState.IDLE
         )
     }
 
+    fun checkCurriculumUpdates(forceRefresh: Boolean = true) {
+        if (_syncStatusOverlay.value.first) return
+        viewModelScope.launch {
+            _syncStatusOverlay.value = true to if (forceRefresh) "正在檢查雲端題庫更新…" else null
+            val message = when (val result = curriculumRepository.checkAndSyncCurriculum(forceRefresh)) {
+                is CurriculumSyncResult.Updated ->
+                    "已同步雲端題庫 v${result.version}（更新 ${result.downloadedPacks} 包、${result.totalCachedStages} 題，支援離線遊玩）"
+                is CurriculumSyncResult.UpToDate ->
+                    if (forceRefresh) {
+                        "已是最新題庫版本（v${result.version}，已快取 ${result.cachedPacks} 個雲端題庫包）"
+                    } else {
+                        null
+                    }
+                CurriculumSyncResult.NoRemoteCatalog ->
+                    if (forceRefresh) {
+                        "雲端尚未發布每日新聞題庫包，目前使用內建基礎關卡。"
+                    } else {
+                        null
+                    }
+                is CurriculumSyncResult.OfflineOrError ->
+                    if (forceRefresh) result.message else null
+            }
+            _syncStatusOverlay.value = false to message
+        }
+    }
+
+    fun syncCloudProgressNow(onComplete: (String) -> Unit = {}) {
+        viewModelScope.launch {
+            val result = progressRepository.syncWithCloudIfSignedIn()
+            if (result.isSuccess) {
+                onComplete("雲端與本機進度已完成雙向同步")
+            } else {
+                onComplete("目前離線或同步失敗，進度已安全保留於本機")
+            }
+        }
+    }
+
     fun updateHapticEnabled(enabled: Boolean, currentProgress: UserProgress) {
         viewModelScope.launch {
-            repository.updateSettings(
+            progressRepository.updateSettings(
                 existingProgress = currentProgress,
                 hapticEnabled = enabled
             )
@@ -184,7 +294,7 @@ class GrammarLockViewModel(
 
     fun updateContinuousVibrationEnabled(enabled: Boolean, currentProgress: UserProgress) {
         viewModelScope.launch {
-            repository.updateSettings(
+            progressRepository.updateSettings(
                 existingProgress = currentProgress,
                 continuousVibrationEnabled = enabled
             )
@@ -193,7 +303,7 @@ class GrammarLockViewModel(
 
     fun updateHapticHintMode(mode: HapticHintMode, currentProgress: UserProgress) {
         viewModelScope.launch {
-            repository.updateSettings(
+            progressRepository.updateSettings(
                 existingProgress = currentProgress,
                 hapticHintMode = mode
             )
@@ -202,7 +312,7 @@ class GrammarLockViewModel(
 
     fun updateFuriganaEnabled(enabled: Boolean, currentProgress: UserProgress) {
         viewModelScope.launch {
-            repository.updateSettings(
+            progressRepository.updateSettings(
                 existingProgress = currentProgress,
                 furiganaEnabled = enabled
             )
@@ -211,8 +321,8 @@ class GrammarLockViewModel(
 
     fun resetProgress(currentProgress: UserProgress) {
         viewModelScope.launch {
-            repository.resetAllProgress(currentProgress)
-            _sessionState.value = PracticeSessionState(activeStageNumber = 1)
+            progressRepository.resetAllProgress(currentProgress)
+            _sessionState.value = PracticeSessionState(activeStageId = GrammarCurriculum.stages.first().id)
         }
     }
 }

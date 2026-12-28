@@ -21,9 +21,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
@@ -35,6 +39,9 @@ import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -62,21 +69,34 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.BadgeDefinition
+import com.example.data.CloudUserInfo
+import com.example.data.CurriculumPack
 import com.example.data.GrammarCurriculum
 import com.example.data.HapticHintMode
 import com.example.haptics.HapticTestSample
 import com.example.haptics.LockHapticEngine
+import com.example.ui.CurriculumSyncUiState
 import com.example.ui.LocalProgressBundle
 import com.example.ui.theme.LocalKagiColors
 
 @Composable
 fun BadgesAndSettingsScreen(
     bundle: LocalProgressBundle,
+    allPacks: List<CurriculumPack>,
+    totalStagesCount: Int,
+    syncUiState: CurriculumSyncUiState,
+    cloudUser: CloudUserInfo?,
+    isCloudAuthBusy: Boolean,
+    cloudAuthMessage: String?,
     hapticEngine: LockHapticEngine,
     onToggleHaptic: (Boolean) -> Unit,
     onToggleContinuousVibration: (Boolean) -> Unit,
     onSelectHintMode: (HapticHintMode) -> Unit,
     onToggleFurigana: (Boolean) -> Unit,
+    onCheckCurriculumUpdates: () -> Unit,
+    onSignInCloud: () -> Unit,
+    onSignOutCloud: () -> Unit,
+    onSyncCloudProgress: () -> Unit,
     onResetProgress: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -85,13 +105,14 @@ fun BadgesAndSettingsScreen(
     val unlockedSet = progress.unlockedBadgeIds.toSet()
     val badges = GrammarCurriculum.badges
     val currentHintMode = progress.hapticHintMode
+    val cloudPackCount = allPacks.count { !it.isBuiltin }
     var showResetDialog by remember { mutableStateOf(false) }
 
     if (showResetDialog) {
         AlertDialog(
             onDismissRequest = { showResetDialog = false },
-            title = { Text("重置本機解鎖進度？") },
-            text = { Text("這將會清除目前的關卡解鎖紀錄、連擊數與成就徽章，從第 1 關重新開始。") },
+            title = { Text("重置解鎖進度？") },
+            text = { Text("這將會清除目前的關卡解鎖紀錄、連擊數與成就徽章，從第 1 關重新開始（已下載的離線題庫包會保留）。") },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -227,7 +248,118 @@ fun BadgesAndSettingsScreen(
                 }
             }
 
-            // 2. Achievement Badges Hero Banner
+            // 2. Cloud Curriculum Pack Sync & Offline Cache Card (Requirement 3)
+            item(key = "curriculum_sync_card") {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, kagiColors.jade.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("curriculum_sync_card")
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Filled.CloudDownload,
+                                    contentDescription = null,
+                                    tint = kagiColors.jade,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "每日新聞題庫同步與離線快取",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = kagiColors.jadeContainer
+                            ) {
+                                Text(
+                                    text = if (syncUiState.syncedVersion > 0) {
+                                        "v${syncUiState.syncedVersion}"
+                                    } else {
+                                        "內建保底"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = kagiColors.jade,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        Text(
+                            text = "目前本機共有 $totalStagesCount 題可完全離線練習（內建 15 題 + 已快取 $cloudPackCount 個雲端新聞題庫包，支援 N1–N5 語法與詞彙）。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        if (!syncUiState.statusMessage.isNullOrBlank()) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = syncUiState.statusMessage,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = kagiColors.brassBright,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        Button(
+                            onClick = onCheckCurriculumUpdates,
+                            enabled = !syncUiState.isSyncing,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = kagiColors.jade,
+                                contentColor = MaterialTheme.colorScheme.onSecondary
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("check_curriculum_updates_button")
+                        ) {
+                            if (syncUiState.isSyncing) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.onSecondary
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("正在檢查題庫更新…")
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Filled.CloudSync,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "檢查題庫更新",
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3. Achievement Badges Hero Banner
             item(key = "badges_hero") {
                 Surface(
                     shape = RoundedCornerShape(22.dp),
@@ -306,7 +438,7 @@ fun BadgesAndSettingsScreen(
                 }
             }
 
-            // 3. Two-Column Badge Grid Rows
+            // 4. Two-Column Badge Grid Rows
             val badgePairs = badges.chunked(2)
             items(count = badgePairs.size, key = { "badge_row_$it" }) { rowIdx ->
                 val pair = badgePairs[rowIdx]
@@ -327,7 +459,7 @@ fun BadgesAndSettingsScreen(
                 }
             }
 
-            // 4. Tactile Vibration & Display Preferences Card
+            // 5. Tactile Vibration & Display Preferences Card
             item(key = "settings_card") {
                 Surface(
                     shape = RoundedCornerShape(20.dp),
@@ -513,7 +645,7 @@ fun BadgesAndSettingsScreen(
                 }
             }
 
-            // 5. Offline Local Storage Status & Reset Progress Card
+            // 6. Offline-First Storage & Optional Cloud Progress Backup Card
             item(key = "offline_storage_card") {
                 Surface(
                     shape = RoundedCornerShape(20.dp),
@@ -521,59 +653,139 @@ fun BadgesAndSettingsScreen(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
                         Row(
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.OfflinePin,
-                                contentDescription = null,
-                                tint = kagiColors.jade,
-                                modifier = Modifier.size(24.dp)
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column {
-                                Text(
-                                    text = "純離線本機儲存中",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = if (cloudUser != null) Icons.Filled.CloudDone else Icons.Filled.OfflinePin,
+                                    contentDescription = null,
+                                    tint = kagiColors.jade,
+                                    modifier = Modifier.size(24.dp)
                                 )
-                                Text(
-                                    text = "免登入、免網路，進度與徽章安全存於此裝置",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column {
+                                    Text(
+                                        text = if (cloudUser != null) {
+                                            "離線優先＋雲端進度同步中"
+                                        } else {
+                                            "離線優先本機儲存中"
+                                        },
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = if (cloudUser != null) {
+                                            cloudUser.email ?: cloudUser.displayName ?: "已連結 Google 帳號"
+                                        } else {
+                                            "無網路亦可暢玩；可選用 Google 帳號備份通關紀錄"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
 
-                        Spacer(modifier = Modifier.width(10.dp))
-
-                        OutlinedButton(
-                            onClick = { showResetDialog = true },
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, kagiColors.vermilion.copy(alpha = 0.6f)),
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("reset_progress_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.RestartAlt,
-                                contentDescription = null,
-                                tint = kagiColors.vermilion,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
+                        if (!cloudAuthMessage.isNullOrBlank()) {
+                            Spacer(modifier = Modifier.height(8.dp))
                             Text(
-                                text = "重置",
-                                color = kagiColors.vermilion
+                                text = cloudAuthMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = kagiColors.brassBright
                             )
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (cloudUser == null) {
+                                Button(
+                                    onClick = onSignInCloud,
+                                    enabled = !isCloudAuthBusy,
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = kagiColors.brass,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("google_cloud_sync_button")
+                                ) {
+                                    if (isCloudAuthBusy) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(18.dp),
+                                            strokeWidth = 2.dp,
+                                            color = MaterialTheme.colorScheme.onPrimary
+                                        )
+                                    } else {
+                                        Text(
+                                            text = "登入 Google 同步進度",
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            } else {
+                                OutlinedButton(
+                                    onClick = onSyncCloudProgress,
+                                    enabled = !isCloudAuthBusy,
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, kagiColors.jade.copy(alpha = 0.6f)),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("sync_cloud_progress_button")
+                                ) {
+                                    Text("立即同步", color = kagiColors.jade)
+                                }
+                                OutlinedButton(
+                                    onClick = onSignOutCloud,
+                                    enabled = !isCloudAuthBusy,
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("sign_out_cloud_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.Logout,
+                                        contentDescription = stringResource(R.string.sign_out_action),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+
+                            OutlinedButton(
+                                onClick = { showResetDialog = true },
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, kagiColors.vermilion.copy(alpha = 0.6f)),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("reset_progress_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.RestartAlt,
+                                    contentDescription = null,
+                                    tint = kagiColors.vermilion,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "重置",
+                                    color = kagiColors.vermilion
+                                )
+                            }
                         }
                     }
                 }

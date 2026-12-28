@@ -48,3 +48,15 @@ data class StageRecord(
     val attempts: Int = 1,
     val perfectUnlock: Boolean = false
 )
+
+data class CurriculumSyncMeta(
+    val syncedVersion: Int = 0,
+    val lastCheckedAtMillis: Long = 0L,
+    val lastSyncedAtMillis: Long = 0L
+)
+
+data class CloudUserInfo(
+    val uid: String,
+    val displayName: String? = null,
+    val email: String? = null
+)

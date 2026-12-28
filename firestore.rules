@@ -26,6 +26,18 @@ service cloud.firestore {
       return resource.data;
     }
 
+    // Public read-only curriculum catalog metadata & daily news packs
+    // Written exclusively by external Admin SDK pipeline; client writes strictly denied.
+    match /curriculumMeta/{metaId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    match /curriculumPacks/{packId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
     function isValidUserProgress(data, userId) {
       return data.userId is string &&
              data.userId.size() >= 1 &&
@@ -42,22 +54,23 @@ service cloud.firestore {
              (data.unlockedBadgeIds.size() == 0 || data.unlockedBadgeIds[0] is string) &&
              data.currentStreak is int &&
              data.currentStreak >= 0 &&
-             data.currentStreak <= 10000 &&
+             data.currentStreak <= 100000 &&
              data.bestStreak is int &&
              data.bestStreak >= 0 &&
-             data.bestStreak <= 10000 &&
+             data.bestStreak <= 100000 &&
              data.bestStreak >= data.currentStreak &&
              data.totalUnlocks is int &&
              data.totalUnlocks >= 0 &&
-             data.totalUnlocks <= 100000 &&
+             data.totalUnlocks <= 10000000 &&
              data.totalAttempts is int &&
              data.totalAttempts >= 0 &&
-             data.totalAttempts <= 100000 &&
+             data.totalAttempts <= 10000000 &&
              data.hapticEnabled is bool &&
+             data.continuousVibrationEnabled is bool &&
              data.hapticHintMode is string &&
              data.hapticHintMode.size() >= 1 &&
              data.hapticHintMode.size() <= 32 &&
-             data.hapticHintMode in ['FREQUENCY_GUIDE', 'EXAM_CHALLENGE'] &&
+             data.hapticHintMode in ['FREQUENCY_GUIDE', 'PULSE_PATTERN', 'EXAM_CHALLENGE'] &&
              data.furiganaEnabled is bool &&
              data.createdAt is timestamp &&
              data.createdAt <= request.time &&
@@ -68,13 +81,13 @@ service cloud.firestore {
     function isValidStageRecord(data) {
       return data.stageNumber is int &&
              data.stageNumber >= 1 &&
-             data.stageNumber <= 100 &&
+             data.stageNumber <= 1000000 &&
              data.grammarPoint is string &&
              data.grammarPoint.size() >= 1 &&
-             data.grammarPoint.size() <= 60 &&
+             data.grammarPoint.size() <= 120 &&
              data.attempts is int &&
              data.attempts >= 1 &&
-             data.attempts <= 10000 &&
+             data.attempts <= 100000 &&
              data.perfectUnlock is bool &&
              data.createdAt is timestamp &&
              data.createdAt <= request.time &&
@@ -98,6 +111,7 @@ service cloud.firestore {
                          'totalUnlocks',
                          'totalAttempts',
                          'hapticEnabled',
+                         'continuousVibrationEnabled',
                          'hapticHintMode',
                          'furiganaEnabled',
                          'createdAt',
@@ -113,6 +127,7 @@ service cloud.firestore {
                          'totalUnlocks',
                          'totalAttempts',
                          'hapticEnabled',
+                         'continuousVibrationEnabled',
                          'hapticHintMode',
                          'furiganaEnabled',
                          'createdAt',
@@ -140,6 +155,22 @@ service cloud.firestore {
                          // Action 2: Update tactile & display preferences
                          incoming().diff(existing()).affectedKeys().hasOnly([
                            'hapticEnabled',
+                           'continuousVibrationEnabled',
+                           'hapticHintMode',
+                           'furiganaEnabled',
+                           'updatedAt'
+                         ]) ||
+                         // Action 3: Atomic offline-to-cloud progress & preference sync merge
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'highestUnlockedStage',
+                           'completedStageIds',
+                           'unlockedBadgeIds',
+                           'currentStreak',
+                           'bestStreak',
+                           'totalUnlocks',
+                           'totalAttempts',
+                           'hapticEnabled',
+                           'continuousVibrationEnabled',
                            'hapticHintMode',
                            'furiganaEnabled',
                            'updatedAt'

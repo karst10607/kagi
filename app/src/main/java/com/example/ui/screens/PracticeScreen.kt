@@ -28,6 +28,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Article
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.ErrorOutline
@@ -59,9 +60,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.CurriculumPack
 import com.example.data.GrammarCurriculum
 import com.example.data.GrammarStage
 import com.example.data.HapticHintMode
+import com.example.data.QuestionType
 import com.example.haptics.LockHapticEngine
 import com.example.ui.LocalProgressBundle
 import com.example.ui.LockFeedbackState
@@ -73,11 +76,13 @@ import com.example.ui.theme.LocalKagiColors
 fun PracticeScreen(
     bundle: LocalProgressBundle,
     session: PracticeSessionState,
+    allPacks: List<CurriculumPack>,
+    allStages: List<GrammarStage>,
     hapticEngine: LockHapticEngine,
-    onSelectOption: (Int) -> Unit,
+    onSelectOption: (Int, Int) -> Unit,
     onUnlockAttempt: (GrammarStage) -> Unit,
-    onNavigateStage: (Int) -> Unit,
-    onNextStage: () -> Unit,
+    onNavigateRelative: (GrammarStage, Int) -> Unit,
+    onNextStage: (GrammarStage) -> Unit,
     onReplayStage: () -> Unit,
     onToggleFurigana: () -> Unit,
     onToggleContinuousVibration: () -> Unit,
@@ -88,14 +93,26 @@ fun PracticeScreen(
 ) {
     val kagiColors = LocalKagiColors.current
     val progress = bundle.progress
-    val totalStages = GrammarCurriculum.stages.size
-    val stage = GrammarCurriculum.stageByNumber(session.activeStageNumber)
-    val highestUnlocked = progress.highestUnlockedStage.coerceIn(1, totalStages)
-    val completedCount = progress.completedStageIds.size.coerceAtMost(totalStages)
+    val stage = allStages.firstOrNull { it.id == session.activeStageId } ?: GrammarCurriculum.stages.first()
+    val packStages = allStages.filter { it.packId == stage.packId }.ifEmpty { GrammarCurriculum.stages }
+    val activePack = allPacks.firstOrNull { it.packId == stage.packId } ?: GrammarCurriculum.builtinPack
+    val currentIndexInPack = packStages.indexOfFirst { it.id == stage.id }.coerceAtLeast(0)
+    val highestUnlockedCore = progress.highestUnlockedStage.coerceIn(1, GrammarCurriculum.stages.size)
+
+    val clearedIds = bundle.stageRecords.map { it.stageId }.toSet() + progress.completedStageIds.toSet()
+    val packClearedCount = packStages.count { it.id in clearedIds }
+    val packTotalCount = packStages.size
     val badgeCount = progress.unlockedBadgeIds.size
     val totalBadges = GrammarCurriculum.badges.size
     val selectedOption = stage.options.getOrElse(session.selectedOptionIndex) { stage.options.first() }
-    val isStageAlreadyCleared = stage.id in progress.completedStageIds
+    val isStageAlreadyCleared = stage.id in clearedIds
+
+    val canGoPrev = currentIndexInPack > 0
+    val nextStageCandidate = packStages.getOrNull(currentIndexInPack + 1)
+    val canGoNext = nextStageCandidate != null && (
+        !stage.isBuiltinCore || nextStageCandidate.stageNumber <= highestUnlockedCore
+        )
+    val hasNextStageInPack = nextStageCandidate != null
 
     Box(
         modifier = modifier
@@ -129,6 +146,7 @@ fun PracticeScreen(
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
+                                .weight(1f)
                                 .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .clickable(onClick = onOpenStagesTab)
@@ -136,18 +154,23 @@ fun PracticeScreen(
                                 .testTag("header_progress_link")
                         ) {
                             Text(
-                                text = "解鎖進度",
+                                text = activePack.title,
                                 style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "$completedCount / $totalStages 關",
+                                text = "$packClearedCount / $packTotalCount 題",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = kagiColors.brassBright
                             )
                         }
+
+                        Spacer(modifier = Modifier.width(8.dp))
 
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -207,7 +230,7 @@ fun PracticeScreen(
 
                     LinearProgressIndicator(
                         progress = {
-                            if (totalStages > 0) completedCount.toFloat() / totalStages.toFloat() else 0f
+                            if (packTotalCount > 0) packClearedCount.toFloat() / packTotalCount.toFloat() else 0f
                         },
                         color = kagiColors.brass,
                         trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -222,7 +245,7 @@ fun PracticeScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // 2. Stage Selector Bar & Japanese Grammar Sentence Card
+            // 2. Stage Selector Bar & Japanese Grammar/Vocab Sentence Card
             Surface(
                 shape = RoundedCornerShape(22.dp),
                 color = MaterialTheme.colorScheme.surface,
@@ -245,10 +268,13 @@ fun PracticeScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
                             IconButton(
-                                onClick = { onNavigateStage(stage.stageNumber - 1) },
-                                enabled = stage.stageNumber > 1,
+                                onClick = { onNavigateRelative(stage, -1) },
+                                enabled = canGoPrev,
                                 modifier = Modifier.testTag("prev_stage_button")
                             ) {
                                 Icon(
@@ -258,38 +284,47 @@ fun PracticeScreen(
                                 )
                             }
 
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = "LOCK ${stage.stageNumber.toString().padStart(2, '0')}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = kagiColors.brass
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = MaterialTheme.colorScheme.primaryContainer
-                                ) {
+                            Column(modifier = Modifier.weight(1f, fill = false)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
-                                        text = "${stage.jlptLevel.label}・${stage.category}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        text = "LOCK ${(currentIndexInPack + 1).toString().padStart(2, '0')}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = kagiColors.brass
                                     )
-                                }
-                                if (isStageAlreadyCleared) {
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Icon(
-                                        imageVector = Icons.Filled.CheckCircle,
-                                        contentDescription = "已通關",
-                                        tint = kagiColors.jade,
-                                        modifier = Modifier.size(16.dp)
-                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = MaterialTheme.colorScheme.primaryContainer
+                                    ) {
+                                        Text(
+                                            text = "${stage.jlptLevel.label}・${stage.questionType.label}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                    if (isStageAlreadyCleared) {
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Icon(
+                                            imageVector = Icons.Filled.CheckCircle,
+                                            contentDescription = "已通關",
+                                            tint = kagiColors.jade,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
                                 }
+                                Text(
+                                    text = stage.category,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
 
                             IconButton(
-                                onClick = { onNavigateStage(stage.stageNumber + 1) },
-                                enabled = stage.stageNumber < highestUnlocked,
+                                onClick = { onNavigateRelative(stage, 1) },
+                                enabled = canGoNext,
                                 modifier = Modifier.testTag("next_unlocked_stage_button")
                             ) {
                                 Icon(
@@ -369,7 +404,7 @@ fun PracticeScreen(
                             .testTag("japanese_sentence_text")
                     )
 
-                    if (progress.furiganaEnabled) {
+                    if (progress.furiganaEnabled && stage.furiganaHint.isNotBlank()) {
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = stage.furiganaHint,
@@ -489,24 +524,24 @@ fun PracticeScreen(
                 }
             }
 
-            // 5. Interactive Rotary Lockpick Dial + Option Slide Track + Frequency Meter
+            // 5. Interactive Rotary Lockpick Dial + Option Slide Track + Frequency Meter (Preserved Intact)
             LockpickDialSection(
                 stageKey = stage.id,
                 options = stage.options,
                 correctOptionIndex = stage.correctOptionIndex,
-                selectedOptionIndex = session.selectedOptionIndex,
+                selectedOptionIndex = session.selectedOptionIndex.coerceIn(0, stage.options.lastIndex),
                 lockFeedback = session.lockFeedback,
                 hapticEnabled = progress.hapticEnabled,
                 continuousVibrationEnabled = progress.continuousVibrationEnabled,
                 hintMode = progress.hapticHintMode,
                 hapticEngine = hapticEngine,
-                onOptionChanged = onSelectOption,
+                onOptionChanged = { idx -> onSelectOption(idx, stage.options.size) },
                 onUnlockPressed = { onUnlockAttempt(stage) }
             )
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // 6. Primary Unlock CTA OR Grammar Explanation + Next Stage Card
+            // 6. Primary Unlock CTA OR Explanation + News Source + Next Stage Card
             if (session.lockFeedback != LockFeedbackState.UNLOCKED) {
                 Button(
                     onClick = { onUnlockAttempt(stage) },
@@ -530,8 +565,9 @@ fun PracticeScreen(
                 UnlockSuccessCard(
                     stage = stage,
                     session = session,
-                    hasNextStage = stage.stageNumber < totalStages,
-                    onNextStage = onNextStage,
+                    nextLockNumber = currentIndexInPack + 2,
+                    hasNextStage = hasNextStageInPack,
+                    onNextStage = { onNextStage(stage) },
                     onReplayStage = onReplayStage,
                     onViewBadges = onOpenBadgesTab
                 )
@@ -546,12 +582,14 @@ fun PracticeScreen(
 private fun UnlockSuccessCard(
     stage: GrammarStage,
     session: PracticeSessionState,
+    nextLockNumber: Int,
     hasNextStage: Boolean,
     onNextStage: () -> Unit,
     onReplayStage: () -> Unit,
     onViewBadges: () -> Unit
 ) {
     val kagiColors = LocalKagiColors.current
+    val pointPrefix = if (stage.questionType == QuestionType.VOCAB) "詞彙重點" else "語法重點"
 
     Surface(
         shape = RoundedCornerShape(20.dp),
@@ -589,7 +627,7 @@ private fun UnlockSuccessCard(
                         color = kagiColors.jade
                     )
                     Text(
-                        text = "語法重點：${stage.grammarPoint}",
+                        text = "$pointPrefix：${stage.grammarPoint}",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -603,6 +641,51 @@ private fun UnlockSuccessCard(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface
             )
+
+            // News source attribution when available (Requirement 1)
+            if (stage.sourceTitle.isNotBlank()) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
+                    border = BorderStroke(1.dp, kagiColors.jade.copy(alpha = 0.35f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("news_source_card")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Article,
+                            contentDescription = null,
+                            tint = kagiColors.brassBright,
+                            modifier = Modifier
+                                .padding(top = 2.dp)
+                                .size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "新聞出處：${stage.sourceTitle}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            if (stage.sourceUrl.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = stage.sourceUrl,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
 
             if (session.newlyEarnedBadges.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(12.dp))
@@ -682,9 +765,9 @@ private fun UnlockSuccessCard(
                 ) {
                     Text(
                         text = if (hasNextStage) {
-                            "解鎖下一關（LOCK ${(stage.stageNumber + 1).toString().padStart(2, '0')}）"
+                            "下一題（LOCK ${nextLockNumber.toString().padStart(2, '0')}）"
                         } else {
-                            "全關卡完鎖！查看徽章"
+                            "本題庫完鎖！查看徽章"
                         },
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
