@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -72,6 +71,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -108,7 +108,9 @@ fun LockpickDialSection(
     hapticEngine: LockHapticEngine,
     onOptionChanged: (Int) -> Unit,
     onUnlockPressed: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    maxDialSizeDp: Dp = 296.dp,
+    compactLayout: Boolean = false
 ) {
     val kagiColors = LocalKagiColors.current
     val scope = rememberCoroutineScope()
@@ -230,10 +232,11 @@ fun LockpickDialSection(
             accentColor = accentColor,
             hapticEnabled = hapticEnabled,
             continuousVibrationEnabled = continuousVibrationEnabled && hintMode != HapticHintMode.EXAM_CHALLENGE,
-            unlocked = lockFeedback == LockFeedbackState.UNLOCKED
+            unlocked = lockFeedback == LockFeedbackState.UNLOCKED,
+            compactLayout = compactLayout
         )
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(if (compactLayout) 6.dp else 10.dp))
 
         // 2. Tactile Horizontal Option Slide Track (Swipe or Tap to Spin Dial)
         OptionSlideTrack(
@@ -241,6 +244,7 @@ fun LockpickDialSection(
             selectedIndex = selectedOptionIndex,
             unlocked = lockFeedback == LockFeedbackState.UNLOCKED,
             accentColor = accentColor,
+            compactLayout = compactLayout,
             onSelectIndex = { newIdx ->
                 if (lockFeedback != LockFeedbackState.UNLOCKED && newIdx != selectedOptionIndex) {
                     lastNotchIndex = newIdx
@@ -257,19 +261,18 @@ fun LockpickDialSection(
             }
         )
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(if (compactLayout) 8.dp else 14.dp))
 
-        // 3. Precision Brass Rotary Lockpick Dial
+        // 3. Precision Brass Rotary Lockpick Dial (Proportionally scaled to available viewport)
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 310.dp)
-                .aspectRatio(1f)
                 .offset { IntOffset(shakeOffsetX.value.roundToInt(), 0) },
             contentAlignment = Alignment.Center
         ) {
-            val dialSizeDp = minOf(maxWidth, maxHeight)
-            val dialRadiusFraction = 0.37f
+            val dialSizeDp = minOf(maxWidth, maxDialSizeDp)
+            val dialScale = (dialSizeDp.value / 296f).coerceIn(0.68f, 1.0f)
+            val dialRadiusFraction = 0.365f
             val dialSurface = kagiColors.dialRingSurface
             val dialOutline = kagiColors.dialNotchLine
             val brass = kagiColors.brass
@@ -450,9 +453,9 @@ fun LockpickDialSection(
                     )
 
                     // Fixed 12-o'clock Vermilion Lock Pin Pointer Triangle
-                    val pinTipY = cy - outerR + 22.dp.toPx()
-                    val pinBaseY = cy - outerR - 4.dp.toPx()
-                    val pinHalfW = 10.dp.toPx()
+                    val pinTipY = cy - outerR + (16f * dialScale).dp.toPx()
+                    val pinBaseY = cy - outerR - (3f * dialScale).dp.toPx()
+                    val pinHalfW = (9f * dialScale).dp.toPx()
                     val pointerPath = Path().apply {
                         moveTo(cx, pinTipY)
                         lineTo(cx - pinHalfW, pinBaseY)
@@ -467,6 +470,9 @@ fun LockpickDialSection(
 
                 // 4 Rotating Grammar Option Medallions positioned around the tumbler ring
                 val ringRadiusDp = dialSizeDp * dialRadiusFraction
+                val chipMinWidth = (50f * dialScale).dp.coerceAtLeast(42.dp)
+                val chipMaxWidth = (dialSizeDp * 0.285f).coerceIn(60.dp, 88.dp)
+                val chipHeight = (44f * dialScale).dp.coerceIn(34.dp, 46.dp)
                 options.forEachIndexed { idx, option ->
                     val screenDeg = -90f + (idx * 90f) - dialAngle.value
                     val rad = screenDeg * (PI / 180.0)
@@ -494,7 +500,7 @@ fun LockpickDialSection(
                     )
 
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape((12f * dialScale).dp.coerceAtLeast(10.dp)),
                         color = chipBg,
                         border = BorderStroke(
                             width = if (isSelected) 2.dp else 1.dp,
@@ -503,8 +509,8 @@ fun LockpickDialSection(
                         shadowElevation = if (isSelected) 6.dp else 2.dp,
                         modifier = Modifier
                             .offset(x = offsetX, y = offsetY)
-                            .widthIn(min = 56.dp, max = 94.dp)
-                            .height(48.dp)
+                            .widthIn(min = chipMinWidth, max = chipMaxWidth)
+                            .height(chipHeight)
                             .testTag("dial_option_$idx")
                             .clickable(enabled = lockFeedback != LockFeedbackState.UNLOCKED) {
                                 lastNotchIndex = idx
@@ -521,11 +527,15 @@ fun LockpickDialSection(
                     ) {
                         Box(
                             contentAlignment = Alignment.Center,
-                            modifier = Modifier.padding(horizontal = 8.dp)
+                            modifier = Modifier.padding(horizontal = if (compactLayout) 6.dp else 8.dp)
                         ) {
                             Text(
                                 text = option.text,
-                                style = MaterialTheme.typography.titleSmall,
+                                style = if (compactLayout) {
+                                    MaterialTheme.typography.labelLarge
+                                } else {
+                                    MaterialTheme.typography.titleSmall
+                                },
                                 fontWeight = FontWeight.Bold,
                                 color = chipText,
                                 maxLines = 1,
@@ -536,12 +546,14 @@ fun LockpickDialSection(
                     }
                 }
 
-                // Center Interactive Keyhole Core Button (Unlock Latch)
+                // Center Interactive Keyhole Core Button (Unlock Latch, scaled cleanly to dialSizeDp)
                 val coreScale by animateFloatAsState(
-                    targetValue = if (lockFeedback == LockFeedbackState.UNLOCKED) 1.07f else 1f,
+                    targetValue = if (lockFeedback == LockFeedbackState.UNLOCKED) 1.06f else 1f,
                     animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
                     label = "coreScale"
                 )
+                val baseCoreDp = (dialSizeDp * 0.305f).coerceIn(66.dp, 90.dp)
+                val coreIconDp = (26f * dialScale).dp.coerceIn(20.dp, 28.dp)
                 Surface(
                     onClick = onUnlockPressed,
                     enabled = lockFeedback != LockFeedbackState.UNLOCKED,
@@ -554,7 +566,7 @@ fun LockpickDialSection(
                     border = BorderStroke(2.5.dp, accentColor),
                     shadowElevation = 8.dp,
                     modifier = Modifier
-                        .size((92f * coreScale).dp)
+                        .size(baseCoreDp * coreScale)
                         .testTag("lock_core_unlock_button")
                 ) {
                     Column(
@@ -570,14 +582,19 @@ fun LockpickDialSection(
                             },
                             contentDescription = stringResource(R.string.cd_lock_core),
                             tint = accentColor,
-                            modifier = Modifier.size(28.dp)
+                            modifier = Modifier.size(coreIconDp)
                         )
-                        Spacer(modifier = Modifier.height(2.dp))
+                        Spacer(modifier = Modifier.height(if (compactLayout) 1.dp else 2.dp))
                         Text(
                             text = if (lockFeedback == LockFeedbackState.UNLOCKED) "已解鎖" else "開鎖",
-                            style = MaterialTheme.typography.labelLarge,
+                            style = if (compactLayout) {
+                                MaterialTheme.typography.labelMedium
+                            } else {
+                                MaterialTheme.typography.labelLarge
+                            },
                             fontWeight = FontWeight.Bold,
-                            color = accentColor
+                            color = accentColor,
+                            maxLines = 1
                         )
                     }
                 }
@@ -595,7 +612,8 @@ private fun FrequencyTelemetryBar(
     accentColor: Color,
     hapticEnabled: Boolean,
     continuousVibrationEnabled: Boolean,
-    unlocked: Boolean
+    unlocked: Boolean,
+    compactLayout: Boolean = false
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "waveAnim")
     val animDuration = (620 - (proximity * 420f)).roundToInt().coerceIn(160, 620)
@@ -615,7 +633,7 @@ private fun FrequencyTelemetryBar(
     }
 
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, accentColor.copy(alpha = 0.42f)),
         modifier = Modifier
@@ -625,7 +643,10 @@ private fun FrequencyTelemetryBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(
+                    horizontal = 12.dp,
+                    vertical = if (compactLayout) 7.dp else 10.dp
+                ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -656,17 +677,19 @@ private fun FrequencyTelemetryBar(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Text(
-                        text = if (continuousVibrationEnabled && hapticEnabled && !unlocked) {
-                            "持續震動中：轉動轉盤即可即時感受到頻率升降"
-                        } else {
-                            "滑動選項條或旋轉轉盤感受震動頻率變化"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    if (!compactLayout) {
+                        Text(
+                            text = if (continuousVibrationEnabled && hapticEnabled && !unlocked) {
+                                "持續震動中：轉動轉盤即可即時感受到頻率升降"
+                            } else {
+                                "滑動選項條或旋轉轉盤感受震動頻率變化"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
 
@@ -713,13 +736,14 @@ private fun OptionSlideTrack(
     selectedIndex: Int,
     unlocked: Boolean,
     accentColor: Color,
+    compactLayout: Boolean = false,
     onSelectIndex: (Int) -> Unit
 ) {
     val latestOnSelect by rememberUpdatedState(onSelectIndex)
     val latestUnlocked by rememberUpdatedState(unlocked)
 
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier
@@ -738,18 +762,18 @@ private fun OptionSlideTrack(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(6.dp),
+                .padding(if (compactLayout) 4.dp else 6.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             options.forEachIndexed { idx, opt ->
                 val active = idx == selectedIndex
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(10.dp),
                     color = if (active) accentColor.copy(alpha = 0.22f) else Color.Transparent,
                     border = if (active) BorderStroke(1.5.dp, accentColor) else null,
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
+                        .height(if (compactLayout) 38.dp else 46.dp)
                         .testTag("slide_option_$idx")
                         .clickable(enabled = !unlocked) { onSelectIndex(idx) }
                 ) {

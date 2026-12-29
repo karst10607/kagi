@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -46,6 +47,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -113,31 +115,57 @@ fun PracticeScreen(
         !stage.isBuiltinCore || nextStageCandidate.stageNumber <= highestUnlockedCore
         )
     val hasNextStageInPack = nextStageCandidate != null
+    val scrollState = rememberScrollState()
 
-    Box(
+    LaunchedEffect(session.lockFeedback, stage.id) {
+        if (session.lockFeedback == LockFeedbackState.UNLOCKED) {
+            scrollState.animateScrollTo(scrollState.maxValue)
+        }
+    }
+
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
         contentAlignment = Alignment.TopCenter
     ) {
+        val viewportHeight = maxHeight
+        val isCompactHeight = viewportHeight < 720.dp
+        val maxDialSizeDp = when {
+            viewportHeight < 580.dp -> 208.dp
+            viewportHeight < 650.dp -> 228.dp
+            viewportHeight < 720.dp -> 248.dp
+            viewportHeight < 800.dp -> 276.dp
+            else -> 296.dp
+        }
+        val sectionGap = if (isCompactHeight) 6.dp else 10.dp
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 600.dp)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .verticalScroll(scrollState)
+                .padding(
+                    horizontal = if (isCompactHeight) 14.dp else 16.dp,
+                    vertical = if (isCompactHeight) 6.dp else 12.dp
+                ),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             // 1. Compact Unlock Progress & Achievement Badges Header Card
             Surface(
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(if (isCompactHeight) 14.dp else 18.dp),
                 color = MaterialTheme.colorScheme.surface,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("practice_progress_header")
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
+                Column(
+                    modifier = Modifier.padding(
+                        horizontal = if (isCompactHeight) 12.dp else 14.dp,
+                        vertical = if (isCompactHeight) 7.dp else 12.dp
+                    )
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -147,10 +175,10 @@ fun PracticeScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 48.dp)
+                                .heightIn(min = if (isCompactHeight) 32.dp else 44.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .clickable(onClick = onOpenStagesTab)
-                                .padding(vertical = 4.dp, horizontal = 4.dp)
+                                .padding(vertical = 2.dp, horizontal = 4.dp)
                                 .testTag("header_progress_link")
                         ) {
                             Text(
@@ -226,7 +254,7 @@ fun PracticeScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(if (isCompactHeight) 4.dp else 6.dp))
 
                     LinearProgressIndicator(
                         progress = {
@@ -237,17 +265,17 @@ fun PracticeScreen(
                         strokeCap = StrokeCap.Round,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(6.dp)
+                            .height(if (isCompactHeight) 4.dp else 6.dp)
                             .clip(RoundedCornerShape(4.dp))
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(sectionGap))
 
             // 2. Stage Selector Bar & Japanese Grammar/Vocab Sentence Card
             Surface(
-                shape = RoundedCornerShape(22.dp),
+                shape = RoundedCornerShape(if (isCompactHeight) 18.dp else 22.dp),
                 color = MaterialTheme.colorScheme.surface,
                 border = BorderStroke(
                     width = 1.2.dp,
@@ -262,7 +290,13 @@ fun PracticeScreen(
                     .fillMaxWidth()
                     .testTag("sentence_display_card")
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
+                Column(
+                    modifier = Modifier.padding(
+                        horizontal = if (isCompactHeight) 12.dp else 16.dp,
+                        vertical = if (isCompactHeight) 8.dp else 14.dp
+                    )
+                ) {
+                    val navIconSize = if (isCompactHeight) 36.dp else 44.dp
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -275,7 +309,9 @@ fun PracticeScreen(
                             IconButton(
                                 onClick = { onNavigateRelative(stage, -1) },
                                 enabled = canGoPrev,
-                                modifier = Modifier.testTag("prev_stage_button")
+                                modifier = Modifier
+                                    .size(navIconSize)
+                                    .testTag("prev_stage_button")
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -325,7 +361,9 @@ fun PracticeScreen(
                             IconButton(
                                 onClick = { onNavigateRelative(stage, 1) },
                                 enabled = canGoNext,
-                                modifier = Modifier.testTag("next_unlocked_stage_button")
+                                modifier = Modifier
+                                    .size(navIconSize)
+                                    .testTag("next_unlocked_stage_button")
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.ArrowForward,
@@ -338,7 +376,9 @@ fun PracticeScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             IconButton(
                                 onClick = onToggleContinuousVibration,
-                                modifier = Modifier.testTag("quick_continuous_vibration_button")
+                                modifier = Modifier
+                                    .size(navIconSize)
+                                    .testTag("quick_continuous_vibration_button")
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.Waves,
@@ -353,7 +393,9 @@ fun PracticeScreen(
                             }
                             IconButton(
                                 onClick = onToggleFurigana,
-                                modifier = Modifier.testTag("toggle_furigana_button")
+                                modifier = Modifier
+                                    .size(navIconSize)
+                                    .testTag("toggle_furigana_button")
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.Translate,
@@ -369,7 +411,7 @@ fun PracticeScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(if (isCompactHeight) 4.dp else 6.dp))
 
                     val blankHighlightColor = when (session.lockFeedback) {
                         LockFeedbackState.UNLOCKED -> kagiColors.jade
@@ -396,7 +438,11 @@ fun PracticeScreen(
 
                     Text(
                         text = annotatedSentence,
-                        style = MaterialTheme.typography.headlineSmall,
+                        style = if (isCompactHeight) {
+                            MaterialTheme.typography.titleLarge
+                        } else {
+                            MaterialTheme.typography.headlineSmall
+                        },
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -405,7 +451,7 @@ fun PracticeScreen(
                     )
 
                     if (progress.furiganaEnabled && stage.furiganaHint.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(6.dp))
+                        Spacer(modifier = Modifier.height(if (isCompactHeight) 3.dp else 6.dp))
                         Text(
                             text = stage.furiganaHint,
                             style = MaterialTheme.typography.bodySmall,
@@ -414,24 +460,31 @@ fun PracticeScreen(
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(if (isCompactHeight) 6.dp else 10.dp))
 
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(10.dp),
                         color = MaterialTheme.colorScheme.surfaceContainer,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
                             text = stage.translationZh,
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = if (isCompactHeight) {
+                                MaterialTheme.typography.bodySmall
+                            } else {
+                                MaterialTheme.typography.bodyMedium
+                            },
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f),
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                            modifier = Modifier.padding(
+                                horizontal = 10.dp,
+                                vertical = if (isCompactHeight) 6.dp else 9.dp
+                            )
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(sectionGap))
 
             // 3. Quick Vibration Mode Switcher (Immediately switchable while testing dial)
             Row(
@@ -467,16 +520,23 @@ fun PracticeScreen(
                         ),
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 48.dp)
+                            .heightIn(min = if (isCompactHeight) 36.dp else 46.dp)
                             .testTag("quick_mode_${mode.name}")
                     ) {
                         Box(
                             contentAlignment = Alignment.Center,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)
+                            modifier = Modifier.padding(
+                                horizontal = 6.dp,
+                                vertical = if (isCompactHeight) 5.dp else 8.dp
+                            )
                         ) {
                             Text(
                                 text = mode.shortLabel,
-                                style = MaterialTheme.typography.labelLarge,
+                                style = if (isCompactHeight) {
+                                    MaterialTheme.typography.labelMedium
+                                } else {
+                                    MaterialTheme.typography.labelLarge
+                                },
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 color = if (selected) kagiColors.brassBright else MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -487,7 +547,7 @@ fun PracticeScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(sectionGap))
 
             // 4. Jammed / Status Alert Banner
             AnimatedVisibility(
@@ -524,7 +584,7 @@ fun PracticeScreen(
                 }
             }
 
-            // 5. Interactive Rotary Lockpick Dial + Option Slide Track + Frequency Meter (Preserved Intact)
+            // 5. Interactive Rotary Lockpick Dial + Option Slide Track + Frequency Meter (Adaptive Sizing)
             LockpickDialSection(
                 stageKey = stage.id,
                 options = stage.options,
@@ -536,10 +596,12 @@ fun PracticeScreen(
                 hintMode = progress.hapticHintMode,
                 hapticEngine = hapticEngine,
                 onOptionChanged = { idx -> onSelectOption(idx, stage.options.size) },
-                onUnlockPressed = { onUnlockAttempt(stage) }
+                onUnlockPressed = { onUnlockAttempt(stage) },
+                maxDialSizeDp = maxDialSizeDp,
+                compactLayout = isCompactHeight
             )
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(if (isCompactHeight) 8.dp else 14.dp))
 
             // 6. Primary Unlock CTA OR Explanation + News Source + Next Stage Card
             if (session.lockFeedback != LockFeedbackState.UNLOCKED) {
